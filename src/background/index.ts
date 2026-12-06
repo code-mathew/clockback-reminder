@@ -16,10 +16,10 @@ export const breakDispatcher = createDispatcher({ load: loadBreakState, save: sa
  * tracking service when it doesn't match the state. `foreground` must be true
  * only when the app is visible: Android forbids starting the service otherwise.
  */
-export async function reconcileNow(foreground: boolean): Promise<BreakState> {
+export async function reconcileNow(foreground: boolean): Promise<{ state: BreakState; ring: boolean }> {
   const state = await loadBreakState();
   const plan = planReconcile(state, Date.now(), await isTrackingRunning(), foreground);
-  if (plan.event) return breakDispatcher.dispatch(plan.event);
+  if (plan.event) return { state: await breakDispatcher.dispatch(plan.event), ring: false };
   if (plan.repair.length > 0) await breakDispatcher.runEffects(plan.repair);
-  return state;
+  return { state, ring: plan.ring };
 }

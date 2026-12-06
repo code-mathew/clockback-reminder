@@ -49,8 +49,8 @@ export default function SettingsScreen() {
       const { mode, style } = await testAlarm(draft.reminderTitle, draft.reminderBody, draft.portalUrl);
       setTestNote(
         style === 'vibration-only'
-          ? `Rings in 5 s: vibration only (phone is on ${mode}). Open the app or tap it to stop.`
-          : 'Rings in 5 s with sound and vibration. Open the app or tap it to stop.',
+          ? `Rings in 5 s: vibration + flashlight (phone is on ${mode}). Open the app to stop.`
+          : 'Rings in 5 s with tone + vibration. Open the app to stop.',
       );
     } catch {
       setTestNote('Couldn’t schedule the test. Are notifications allowed?');
@@ -274,7 +274,7 @@ export default function SettingsScreen() {
             label="Test the reminder"
             helper={
               testNote ??
-              'Rings like the real one: sound + vibration, or vibration only when the phone is on vibrate or silent. Lock the phone to try it.'
+              'Rings like the real one. Normal mode: tone + vibration. Vibrate or silent: vibration + blinking flashlight. Lock the phone to try it; open the app to stop.'
             }
           >
             <Button label="Ring in 5 seconds" variant="secondary" onPress={runTest} />

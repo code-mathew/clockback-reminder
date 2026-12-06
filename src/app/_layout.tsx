@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 
 // Defines the break heartbeat task; must load before Android can run it with the app closed.
 import '@/background/locationTask';
-import { stopRingingReminder } from '@/services/alarm';
+import { ringAlert, stopRingingReminder } from '@/services/alarm';
 import { ensureChannels, installForegroundHandler } from '@/services/notifications';
 import { useSettingsStore } from '@/store/settings';
 import { useTheme } from '@/theme';
@@ -42,6 +42,7 @@ export default function RootLayout() {
     // Already open when it fires: ring briefly so it's noticed, then stop (Home shows it).
     const received = addNotificationReceivedListener((n) => {
       if (n.request.content.data?.kind !== 'reminder') return;
+      ringAlert(IN_APP_RING_MS);
       setTimeout(() => stopRingingReminder().catch(() => {}), IN_APP_RING_MS);
     });
     return () => {

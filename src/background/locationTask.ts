@@ -6,7 +6,9 @@ import type { LocationObject } from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
 import { isTracking } from '@/core/breakMachine';
+import { ALERT_MAX_MS } from '@/core/reconcile';
 import { isOfficeWifi } from '@/core/wifi';
+import { ringAlert } from '@/services/alarm';
 import { readSsidForBreak } from '@/services/wifi';
 import { saveLastCheck } from '@/store/lastCheck';
 
@@ -17,7 +19,12 @@ type LocationData = { locations?: LocationObject[] };
 
 export async function onTick(locations: LocationObject[]): Promise<void> {
   // Ends an overdue break and stops a stray service (never restarts from background).
-  const state = await reconcileNow(false);
+  const { state, ring } = await reconcileNow(false);
+  if (state.status === 'REMINDER_SCHEDULED') {
+    // The reminder is due: ring until the app is opened or the cap (ADR 0013).
+    if (ring) ringAlert(Math.max(1000, state.reminderAt + ALERT_MAX_MS - Date.now()));
+    return;
+  }
   if (!isTracking(state)) return;
 
   if (state.snapshot.detection === 'wifi') {

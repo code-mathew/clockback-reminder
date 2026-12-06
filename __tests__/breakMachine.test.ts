@@ -75,7 +75,7 @@ describe('START_BREAK', () => {
     expect(scheduled.status).toBe('REMINDER_SCHEDULED');
     const { state, effects } = reduce(scheduled, start(), T0 + 13 * MIN);
     expect(state).toMatchObject({ status: 'WAITING_EXIT', startedAt: T0 + 13 * MIN });
-    expect(types(effects)).toEqual(['CANCEL_REMINDER', 'START_TRACKING', 'SCHEDULE_SAFETY_STOP']);
+    expect(types(effects)).toEqual(['CANCEL_REMINDER', 'STOP_ALERT', 'START_TRACKING', 'SCHEDULE_SAFETY_STOP']);
   });
 });
 
@@ -130,7 +130,6 @@ describe('OUTSIDE', () => {
       snapshot: (o as { snapshot: unknown }).snapshot,
     });
     expect(effects).toEqual([
-      { type: 'STOP_TRACKING' },
       { type: 'CANCEL_SAFETY_STOP' },
       {
         type: 'SCHEDULE_REMINDER',
@@ -139,6 +138,8 @@ describe('OUTSIDE', () => {
         body: 'Tap to open the portal and resume your clock.',
         portalUrl: 'https://portal.example.com',
       },
+      // The service stays on (no checks) so the alert can ring on time (ADR 0013).
+      { type: 'START_TRACKING', breakMessage: "You're on a break ☕", detection: 'gps', waitingUntil: t + 5 * MIN },
     ]);
   });
 
@@ -195,7 +196,7 @@ describe('timeouts', () => {
 });
 
 describe('CANCEL_BREAK', () => {
-  const cleanup = ['STOP_TRACKING', 'CANCEL_SAFETY_STOP', 'CANCEL_REMINDER'];
+  const cleanup = ['STOP_TRACKING', 'CANCEL_SAFETY_STOP', 'CANCEL_REMINDER', 'STOP_ALERT'];
 
   it.each([
     ['WAITING_EXIT', () => started()],
@@ -218,13 +219,13 @@ describe('reminder', () => {
   it('REMINDER_DONE → IDLE and dismisses the reminder', () => {
     const { state, effects } = reduce(scheduled().state, { type: 'REMINDER_DONE' }, T0 + 17 * MIN);
     expect(state).toEqual({ status: 'IDLE', last: { outcome: 'returned', at: T0 + 17 * MIN } });
-    expect(effects).toEqual([{ type: 'CANCEL_REMINDER' }]);
+    expect(effects).toEqual([{ type: 'CANCEL_REMINDER' }, { type: 'STOP_ALERT' }, { type: 'STOP_TRACKING' }]);
   });
 
   it('REMINDER_FIRED → IDLE once the reminder time has passed', () => {
     const { state, effects } = reduce(scheduled().state, { type: 'REMINDER_FIRED' }, T0 + 16 * MIN);
     expect(state).toMatchObject({ status: 'IDLE', last: { outcome: 'returned' } });
-    expect(effects).toEqual([]);
+    expect(effects).toEqual([{ type: 'STOP_ALERT' }, { type: 'STOP_TRACKING' }]);
   });
 
   it('REMINDER_FIRED before the reminder time is ignored', () => {
@@ -319,7 +320,7 @@ describe('office Wi-Fi detection (ADR 0012)', () => {
   it('one check back on the office Wi-Fi schedules the reminder', () => {
     const { state, effects } = run([wifi(null), wifi(null), wifi('Acme-Staff')]);
     expect(state).toMatchObject({ status: 'REMINDER_SCHEDULED', returnedAt: T + 90_000, reminderAt: T + 90_000 + 5 * 60_000 });
-    expect(effects.map((e) => e.type)).toEqual(['STOP_TRACKING', 'CANCEL_SAFETY_STOP', 'SCHEDULE_REMINDER']);
+    expect(effects.map((e) => e.type)).toEqual(['CANCEL_SAFETY_STOP', 'SCHEDULE_REMINDER', 'START_TRACKING']);
   });
 
   it('other networks and no Wi-Fi keep you outside', () => {

@@ -12,3 +12,41 @@ export function getRingerMode(): RingerMode {
     return 'unknown';
   }
 }
+
+export type VibrationUsage = 'alarm' | 'notification';
+
+const Alert = requireOptionalNativeModule<{
+  startAlert(onMs: number, offMs: number, torch: boolean, usage: VibrationUsage, maxMs: number): boolean;
+  stopAlert(): void;
+  isAlerting(): boolean;
+}>('AlarmVibration');
+
+/**
+ * Starts the clock-back alert: vibration `onMs` on / `offMs` off, repeating,
+ * plus a blinking flashlight when `torch`. Stops itself after `maxMs`.
+ * Returns false when nothing could start (no vibrator/flash, module missing).
+ */
+export function startAlert(opts: { onMs: number; offMs: number; torch: boolean; usage?: VibrationUsage; maxMs: number }): boolean {
+  if (!Alert) return false;
+  try {
+    return Alert.startAlert(opts.onMs, opts.offMs, opts.torch, opts.usage ?? 'alarm', opts.maxMs);
+  } catch {
+    return false;
+  }
+}
+
+export function stopAlert(): void {
+  try {
+    Alert?.stopAlert();
+  } catch {
+    // Nothing to stop.
+  }
+}
+
+export function isAlerting(): boolean {
+  try {
+    return Alert?.isAlerting() ?? false;
+  } catch {
+    return false;
+  }
+}

@@ -1,15 +1,18 @@
-# 13. The reminder rings like an alarm, until opened (max 2 minutes)
+# 13. The reminder rings like an alarm until the app is opened
 
-**Status:** Accepted (user request after the first real test)
+**Status:** Accepted (user requests after the first real tests)
 
-**Context:** At the office the phone is usually on silent. A normal notification makes no sound and, in silent mode, doesn't vibrate either, so the reminder is easy to miss. The user asked for a long vibration (about 2 s) and beeping that continues until they open the app.
+**Context:** At the office the phone is usually on silent or vibrate. A normal notification makes no sound there, and in silent mode doesn't vibrate either, so the reminder is easy to miss. The user asked for a long vibration (about 2 s), beeping until they open the app, no sound when the phone is on vibrate, and a blinking flashlight on vibrate. On the user's phone (Samsung Galaxy M34) the vibration motor turned out not to work at all (even Samsung's own buzz), which is a hardware fault; the flashlight covers that case.
 
 **Decision:**
-- The reminder uses a channel with **alarm audio usage** (`AndroidAudioUsage.ALARM`). Android plays alarm-usage sound at alarm volume and vibrates even when the ringer is on silent, and Do Not Disturb lets alarms through by default.
-- A bundled, generated tone (`assets/sounds/clockback_alarm.ogg`: a triple beep every 2 s, 120 s long; made with ffmpeg, no third-party audio) and a matching vibration pattern (2 s on, 1 s off, for 120 s).
-- Android has no public "repeat until dismissed" option reachable from expo-notifications (`FLAG_INSISTENT` is not exposed), so "until stopped" is a long sound + pattern. Dismissing a notification stops its sound and vibration, so: **tapping the notification or opening the app dismisses it**, which stops the alarm. Home then asks "Did you clock back in?".
-- After 2 minutes it goes quiet but stays in the notification shade.
-- **No sound on vibrate or silent** (user request): a small local Expo module (`modules/ringer-mode`, Kotlin, reads `AudioManager.getRingerMode()`) is checked when the reminder is scheduled, i.e. the moment the user is back. Normal → `clockback-alarm-v1` (tone + vibration); vibrate or silent → `clockback-alarm-vibrate-v1` (same alarm vibration, no sound); unknown → tone. A mode change in the minutes before it rings is not seen.
-- Channel settings are frozen once created, so this is a new channel id (`clockback-alarm-v1`); the old `clockback-reminder` channel is deleted.
+- **Notification:** alarm-usage channels so it gets through silent mode. `clockback-alarm-v1` plays a bundled tone (`assets/sounds/clockback_alarm.ogg`, generated with ffmpeg: triple beep every 2 s, 120 s); `clockback-alarm-vibrate-v1` has no sound. The channel is picked from the ringer mode when the reminder is scheduled (normal → tone; vibrate/silent → silent channel), read with a small local Expo module (`modules/ringer-mode`, `AudioManager.getRingerMode()`).
+- **Alert (vibration + flashlight):** a notification channel can't repeat until dismissed and can't run code, so the app drives the alert itself through the same module (`AlarmVibrationModule`): a repeating 2 s on / 1 s off vibration with alarm usage, plus a flashlight blinking 500/500 ms when the phone is on vibrate or silent. It stops when the app is opened, or after 10 minutes (`ALERT_MAX_MS`).
+- **Keeping the app alive until then:** after you're back, the foreground service keeps running as "Back at the office · reminder at 10:35" (low accuracy, every 10 s, no checks). The tick that finds the reminder due starts the alert. Reconcile: due + app in front → `REMINDER_FIRED` (stops alert and service); due + background → ring; past the cap → `REMINDER_FIRED`. Every way out of a reminder emits `STOP_ALERT`.
+- Opening the app (or tapping the notification) dismisses it and stops tone, vibration and flashlight. If it fires while the app is already open, it rings 4 s then stops (Home shows it).
+- Settings → "Ring in 5 seconds" plays the real thing under a separate notification id.
 
-**Consequences:** The tone is loud in a quiet office; the user can lower it with the alarm volume or in the channel settings. If 2 minutes proves too short, a longer file (or a native insistent flag via a config plugin) is the next step.
+**Consequences:**
+- The service runs a few minutes longer per break (low power).
+- The alert starts up to ~10 s after the notification (tick interval).
+- The flashlight can't blink while another app holds the camera; vibration and the notification still work.
+- If the OS kills the app between your return and the reminder, the notification still appears (it is scheduled with the OS), but without the repeating vibration and flashlight until the app is opened.

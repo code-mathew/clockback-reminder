@@ -20,7 +20,7 @@ import {
   TRACKING_CHANNEL,
 } from '@/services/notifications';
 
-import { getRingerMode } from '../../modules/ringer-mode';
+import { getRingerMode, stopAlert } from '../../modules/ringer-mode';
 
 import { LOCATION_TASK, REMINDER_ID, SAFETY_STOP_ID, TICK_MS } from './constants';
 
@@ -35,9 +35,29 @@ export async function isTrackingRunning(): Promise<boolean> {
   }
 }
 
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
 async function startTracking(e: Extract<Effect, { type: 'START_TRACKING' }>) {
   // Restart so the notification text and accuracy always match this break.
   if (await isTrackingRunning()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  if (e.waitingUntil !== undefined) {
+    // Back at the office: no more checks, just keep the app alive so the alert
+    // starts on time (ADR 0013). Low accuracy, every 10 s.
+    await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+      accuracy: Location.Accuracy.Low,
+      timeInterval: 10_000,
+      distanceInterval: 0,
+      deferredUpdatesInterval: 0,
+      pausesUpdatesAutomatically: false,
+      foregroundService: {
+        notificationTitle: 'Back at the office',
+        notificationBody: `Clock-back reminder at ${timeFormat.format(new Date(e.waitingUntil))}`,
+        notificationColor: NOTIFICATION_COLOR,
+        killServiceOnDestroy: false,
+      },
+    });
+    return;
+  }
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     // Wi-Fi mode only needs the service's heartbeat; Balanced (Wi-Fi/cell) is
     // enough and much cheaper than GPS. GPS mode needs real fixes (ADR 0002).
@@ -120,6 +140,9 @@ async function runOne(e: Effect): Promise<void> {
       return;
     case 'CANCEL_SAFETY_STOP':
       return cancelScheduledNotificationAsync(SAFETY_STOP_ID);
+    case 'STOP_ALERT':
+      stopAlert();
+      return;
     case 'NOTIFY_SAFETY_STOP':
       // Replaces the scheduled one (same id) whether or not it already fired.
       await cancelScheduledNotificationAsync(SAFETY_STOP_ID);

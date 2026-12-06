@@ -95,7 +95,16 @@ export type BreakEvent =
 
 export type Effect =
   /** Starts the foreground service; `detection` picks GPS accuracy (Wi-Fi only needs a heartbeat). */
-  | { type: 'START_TRACKING'; breakMessage: string; detection: DetectionMethod }
+  | {
+      type: 'START_TRACKING';
+      breakMessage: string;
+      detection: DetectionMethod;
+      /**
+       * Set after you're back: the service keeps running (no checks) only so the
+       * alert can start at this time (ADR 0013).
+       */
+      waitingUntil?: number;
+    }
   | { type: 'STOP_TRACKING' }
   | {
       type: 'SCHEDULE_REMINDER';
@@ -109,6 +118,8 @@ export type Effect =
   | { type: 'SCHEDULE_SAFETY_STOP'; at: number }
   | { type: 'CANCEL_SAFETY_STOP' }
   /** Shows "Break tracking stopped" now (replaces the scheduled one if it already fired). */
-  | { type: 'NOTIFY_SAFETY_STOP' };
+  | { type: 'NOTIFY_SAFETY_STOP' }
+  /** Stops a ringing alert (vibration and flashlight). */
+  | { type: 'STOP_ALERT' };
 
 export type Transition = { state: BreakState; effects: Effect[] };

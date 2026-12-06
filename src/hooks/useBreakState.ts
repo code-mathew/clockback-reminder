@@ -17,7 +17,7 @@ export function useBreakState() {
   const sync = useCallback(
     () =>
       reconcileNow(AppState.currentState === 'active')
-        .then((s) => {
+        .then(({ state: s }) => {
           if (alive.current) setState(s);
         })
         .catch(() => {

@@ -61,7 +61,7 @@ function startBreak(state: BreakState, settings: Settings, now: number): Transit
 
   const deadlineAt = computeDeadline(now, settings.maxBreakMin, settings.officeHours);
   const effects: Effect[] = [];
-  if (state.status === 'REMINDER_SCHEDULED') effects.push({ type: 'CANCEL_REMINDER' }); // ADR 0007
+  if (state.status === 'REMINDER_SCHEDULED') effects.push({ type: 'CANCEL_REMINDER' }, { type: 'STOP_ALERT' }); // ADR 0007
   effects.push(
     { type: 'START_TRACKING', breakMessage: snapshot.breakMessage, detection: snapshot.detection },
     { type: 'SCHEDULE_SAFETY_STOP', at: deadlineAt },
@@ -114,7 +114,6 @@ function advance(state: TrackingState, zone: Zone, required: number, now: number
   return {
     state: next,
     effects: [
-      { type: 'STOP_TRACKING' },
       { type: 'CANCEL_SAFETY_STOP' },
       {
         type: 'SCHEDULE_REMINDER',
@@ -123,6 +122,8 @@ function advance(state: TrackingState, zone: Zone, required: number, now: number
         body: snapshot.reminderBody,
         portalUrl: snapshot.portalUrl,
       },
+      // Keep the service (no more checks) until the alert has rung (ADR 0013).
+      { type: 'START_TRACKING', breakMessage: snapshot.breakMessage, detection: snapshot.detection, waitingUntil: reminderAt },
     ],
   };
 }
@@ -162,18 +163,22 @@ export function reduce(state: BreakState, event: BreakEvent, now: number): Trans
       // Clean up everything; effects are idempotent.
       return {
         state: idle('cancelled', now),
-        effects: [{ type: 'STOP_TRACKING' }, { type: 'CANCEL_SAFETY_STOP' }, { type: 'CANCEL_REMINDER' }],
+        effects: [{ type: 'STOP_TRACKING' }, { type: 'CANCEL_SAFETY_STOP' }, { type: 'CANCEL_REMINDER' }, { type: 'STOP_ALERT' }],
       };
 
     case 'REMINDER_DONE':
       return state.status === 'REMINDER_SCHEDULED'
-        ? { state: idle('returned', now), effects: [{ type: 'CANCEL_REMINDER' }] }
+        ? {
+            state: idle('returned', now),
+            effects: [{ type: 'CANCEL_REMINDER' }, { type: 'STOP_ALERT' }, { type: 'STOP_TRACKING' }],
+          }
         : unchanged(state);
 
     case 'REMINDER_FIRED':
       // Only once the reminder time has really passed (it's derived by reconcile from the clock).
       return state.status === 'REMINDER_SCHEDULED' && now >= state.reminderAt
-        ? { state: idle('returned', now), effects: [] }
+        ? // The notification stays in the shade; the alert and the service end.
+          { state: idle('returned', now), effects: [{ type: 'STOP_ALERT' }, { type: 'STOP_TRACKING' }] }
         : unchanged(state);
   }
 }

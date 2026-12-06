@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.ringermode.RingerModeModule"]
+    "modules": ["expo.modules.ringermode.RingerModeModule", "expo.modules.ringermode.AlarmVibrationModule"]
   }
 }
