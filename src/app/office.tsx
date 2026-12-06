@@ -22,8 +22,9 @@ import { roundLatLng, zoneCircle, zoomForRadius } from '@/core/zone';
 import { useSettingsStore } from '@/store/settings';
 import { space, type, useTheme } from '@/theme';
 
-const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
-const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
+// Always the colourful style, also in dark mode: the dark style renders water and
+// empty land in near-identical greys, which reads as "map not loaded".
+const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const WORLD_VIEW: InitialViewState = { center: [78.9, 20.6], zoom: 3 };
 const FIX_TIMEOUT_MS = 20_000;
 const ZOOM_IN_BELOW = 13;
@@ -133,7 +134,7 @@ export default function OfficeScreen() {
         {initialView ? (
           <Map
             style={styles.map}
-            mapStyle={dark ? STYLE_DARK : STYLE_LIGHT}
+            mapStyle={MAP_STYLE}
             logo={false}
             attribution={false}
             compass
