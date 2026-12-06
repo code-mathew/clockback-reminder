@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -25,6 +26,9 @@ private object Alert {
   var torchOn = false
   var blink: Runnable? = null
   var autoStop: Runnable? = null
+  /** A start scheduled with a delay (the "Ring in 5 seconds" test). */
+  var pendingStart: Runnable? = null
+  var wakeLock: PowerManager.WakeLock? = null
 }
 
 /**
@@ -84,7 +88,19 @@ class AlarmVibrationModule : Module() {
     }
   }
 
+  private fun releaseWakeLock() {
+    try {
+      Alert.wakeLock?.let { if (it.isHeld) it.release() }
+    } catch (e: Exception) {
+      // Already released.
+    }
+    Alert.wakeLock = null
+  }
+
   private fun stopAll(ctx: Context?) {
+    Alert.pendingStart?.let { Alert.handler.removeCallbacks(it) }
+    Alert.pendingStart = null
+    releaseWakeLock()
     Alert.blink?.let { Alert.handler.removeCallbacks(it) }
     Alert.autoStop?.let { Alert.handler.removeCallbacks(it) }
     Alert.blink = null
@@ -96,6 +112,38 @@ class AlarmVibrationModule : Module() {
     Alert.active = false
   }
 
+  private fun start(ctx: Context, onMs: Double, offMs: Double, torch: Boolean, usage: String, maxMs: Double): Boolean {
+    val vibrating = try {
+      vibrate(ctx, longArrayOf(0, onMs.toLong(), offMs.toLong()), 0, usage)
+    } catch (e: Exception) {
+      false
+    }
+
+    var blinking = false
+    if (torch) {
+      Alert.torchCameraId = torchCamera(ctx)
+      if (Alert.torchCameraId != null) {
+        blinking = true
+        val r = object : Runnable {
+          override fun run() {
+            setTorch(ctx, !Alert.torchOn)
+            Alert.handler.postDelayed(this, 500)
+          }
+        }
+        Alert.blink = r
+        Alert.handler.post(r)
+      }
+    }
+
+    Alert.active = vibrating || blinking
+    if (Alert.active) {
+      val stop = Runnable { stopAll(ctx) }
+      Alert.autoStop = stop
+      Alert.handler.postDelayed(stop, maxMs.toLong().coerceAtLeast(1000))
+    }
+    return Alert.active
+  }
+
   override fun definition() = ModuleDefinition {
     Name("AlarmVibration")
 
@@ -104,38 +152,28 @@ class AlarmVibrationModule : Module() {
      * the flashlight (500 ms on / 500 ms off). Stops by itself after `maxMs`.
      * Returns true when at least one of vibration or torch started.
      */
-    Function("startAlert") { onMs: Double, offMs: Double, torch: Boolean, usage: String, maxMs: Double ->
+    Function("startAlert") { onMs: Double, offMs: Double, torch: Boolean, usage: String, maxMs: Double, delayMs: Double ->
       val ctx = context() ?: return@Function false
       stopAll(ctx)
-      val vibrating = try {
-        vibrate(ctx, longArrayOf(0, onMs.toLong(), offMs.toLong()), 0, usage)
-      } catch (e: Exception) {
-        false
-      }
-
-      var blinking = false
-      if (torch) {
-        Alert.torchCameraId = torchCamera(ctx)
-        if (Alert.torchCameraId != null) {
-          blinking = true
-          val r = object : Runnable {
-            override fun run() {
-              setTorch(ctx, !Alert.torchOn)
-              Alert.handler.postDelayed(this, 500)
-            }
-          }
-          Alert.blink = r
-          Alert.handler.post(r)
+      if (delayMs <= 0) return@Function start(ctx, onMs, offMs, torch, usage, maxMs)
+      // Delayed start (test button): JS timers pause when the phone is locked,
+      // so wait here and hold a short wake lock to fire on time.
+      try {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        Alert.wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clockback:alert-delay")?.apply {
+          acquire(delayMs.toLong() + 2000)
         }
+      } catch (e: Exception) {
+        // Without a wake lock it may start a little late; still fine.
       }
-
-      Alert.active = vibrating || blinking
-      if (Alert.active) {
-        val stop = Runnable { stopAll(ctx) }
-        Alert.autoStop = stop
-        Alert.handler.postDelayed(stop, maxMs.toLong().coerceAtLeast(1000))
+      val r = Runnable {
+        Alert.pendingStart = null
+        start(ctx, onMs, offMs, torch, usage, maxMs)
+        releaseWakeLock()
       }
-      Alert.active
+      Alert.pendingStart = r
+      Alert.handler.postDelayed(r, delayMs.toLong())
+      true
     }
 
     Function("stopAlert") {
@@ -143,7 +181,7 @@ class AlarmVibrationModule : Module() {
     }
 
     Function("isAlerting") {
-      Alert.active
+      Alert.active || Alert.pendingStart != null
     }
   }
 }

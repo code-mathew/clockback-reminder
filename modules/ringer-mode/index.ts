@@ -16,7 +16,7 @@ export function getRingerMode(): RingerMode {
 export type VibrationUsage = 'alarm' | 'notification';
 
 const Alert = requireOptionalNativeModule<{
-  startAlert(onMs: number, offMs: number, torch: boolean, usage: VibrationUsage, maxMs: number): boolean;
+  startAlert(onMs: number, offMs: number, torch: boolean, usage: VibrationUsage, maxMs: number, delayMs: number): boolean;
   stopAlert(): void;
   isAlerting(): boolean;
 }>('AlarmVibration');
@@ -26,10 +26,18 @@ const Alert = requireOptionalNativeModule<{
  * plus a blinking flashlight when `torch`. Stops itself after `maxMs`.
  * Returns false when nothing could start (no vibrator/flash, module missing).
  */
-export function startAlert(opts: { onMs: number; offMs: number; torch: boolean; usage?: VibrationUsage; maxMs: number }): boolean {
+export function startAlert(opts: {
+  onMs: number;
+  offMs: number;
+  torch: boolean;
+  usage?: VibrationUsage;
+  maxMs: number;
+  /** Start later, natively (survives a locked phone). stopAlert() cancels it. */
+  delayMs?: number;
+}): boolean {
   if (!Alert) return false;
   try {
-    return Alert.startAlert(opts.onMs, opts.offMs, opts.torch, opts.usage ?? 'alarm', opts.maxMs);
+    return Alert.startAlert(opts.onMs, opts.offMs, opts.torch, opts.usage ?? 'alarm', opts.maxMs, opts.delayMs ?? 0);
   } catch {
     return false;
   }

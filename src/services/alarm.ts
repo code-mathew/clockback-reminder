@@ -30,18 +30,17 @@ const ALERT_OFF_MS = 1000;
  * is on vibrate or silent, a blinking flashlight. Idempotent: does nothing if
  * already ringing. Returns whether it is ringing.
  */
-export function ringAlert(maxMs: number): boolean {
-  if (isAlerting()) return true;
+export function ringAlert(maxMs: number, delayMs = 0): boolean {
+  if (delayMs === 0 && isAlerting()) return true;
   const torch = alarmStyleFor(getRingerMode()) === 'vibration-only';
-  return startAlert({ onMs: ALERT_ON_MS, offMs: ALERT_OFF_MS, torch, maxMs });
+  return startAlert({ onMs: ALERT_ON_MS, offMs: ALERT_OFF_MS, torch, maxMs, delayMs });
 }
 
 /** Rings the real alarm in a few seconds, so the user can hear and feel it. */
 export async function testAlarm(title: string, body: string, portalUrl: string, inMs = 5000) {
   const mode: RingerMode = getRingerMode();
   const style = await scheduleAlarm(TEST_REMINDER_ID, Date.now() + inMs, title, body, portalUrl);
-  // The test has no service keeping the app alive; JS timers keep running for
-  // a short while after locking, which is enough for a 5 s test.
-  setTimeout(() => ringAlert(2 * 60_000), inMs);
+  // Waits natively (JS timers pause on a locked phone); opening the app cancels it.
+  ringAlert(2 * 60_000, inMs);
   return { mode, style };
 }
