@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PlaceSearch, type PlaceSearchRef } from '@/components/PlaceSearch';
 import { Button, SliderField } from '@/components/ui';
 import { LIMITS } from '@/core/settings';
 import type { LatLng } from '@/core/types';
@@ -61,6 +62,9 @@ export default function OfficeScreen() {
   const camera = useRef<CameraRef>(null);
   // Latest map zoom (not state: it only steers what a tap does, never renders).
   const zoom = useRef(initialView?.zoom ?? WORLD_VIEW.zoom ?? 3);
+  // Latest map centre, used to rank search results near what is on screen.
+  const center = useRef<LatLng | null>(saved.office);
+  const search = useRef<PlaceSearchRef>(null);
 
   // No office yet: open near the last known position if we already may read it
   // (never prompt here), else show the whole region.
@@ -161,8 +165,11 @@ export default function OfficeScreen() {
             compass
             onRegionDidChange={(e) => {
               zoom.current = e.nativeEvent.zoom;
+              const [lng, lat] = e.nativeEvent.center;
+              center.current = { lat, lng };
             }}
             onPress={(e) => {
+              search.current?.close();
               const [lng, lat] = e.nativeEvent.lngLat;
               const p = roundLatLng({ lat, lng });
               setPin(p);
@@ -202,6 +209,19 @@ export default function OfficeScreen() {
             <ActivityIndicator color={colors.accent} />
           </View>
         )}
+        {initialView ? (
+          <PlaceSearch
+            ref={search}
+            near={() => center.current}
+            onSelect={(place) => {
+              const p = roundLatLng(place.location);
+              setPin(p);
+              setAccuracyM(null);
+              setLocate({ status: 'idle' });
+              moveTo(p);
+            }}
+          />
+        ) : null}
         <Pressable
           accessibilityRole="link"
           accessibilityHint="Opens the OpenStreetMap copyright page"
@@ -223,7 +243,7 @@ export default function OfficeScreen() {
         <Text style={[type.caption, { color: colors.textMuted }]}>
           {pin
             ? `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : ''} · Tap the map to move the pin, or long-press it and drag.`
-            : 'Tap the map where your office is, or use your current location.'}
+            : 'Search, tap the map where your office is, or use your current location.'}
         </Text>
         {locate.status === 'error' ? (
           <View style={styles.errorRow}>
