@@ -1,4 +1,4 @@
-import { normalizeQuery, parsePhoton } from '@/core/placeSearch';
+import { geocodedPlace, matchesAllWords, mergeResults, normalizeQuery, parsePhoton, type Place } from '@/core/placeSearch';
 
 const feature = (props: Record<string, unknown>, coordinates: unknown = [76.3628, 10.0105], type = 'Point') => ({
   type: 'Feature',
@@ -78,5 +78,63 @@ describe('parsePhoton', () => {
     expect(parsePhoton(null)).toEqual([]);
     expect(parsePhoton({})).toEqual([]);
     expect(parsePhoton({ features: 'nope' })).toEqual([]);
+  });
+});
+
+describe('geocodedPlace', () => {
+  const at = { lat: 10.01, lng: 76.36 };
+
+  it('titles the match with the query and shows the formatted address', () => {
+    const p = geocodedPlace('  Centrim   global kannur ', at, { formattedAddress: '38, Thavakkara Rd, Kannur, Kerala' });
+    expect(p).toEqual({
+      id: 'geocoder:10.01000,76.36000',
+      title: 'Centrim global kannur',
+      subtitle: 'Best match · 38, Thavakkara Rd, Kannur, Kerala',
+      location: at,
+    });
+  });
+
+  it('builds the address from parts when there is no formatted address', () => {
+    const p = geocodedPlace('acme', at, { streetNumber: '12', street: 'MG Road', city: 'Kochi', district: 'Kochi' });
+    expect(p.subtitle).toBe('Best match · 12 MG Road, Kochi');
+  });
+
+  it('works without an address', () => {
+    expect(geocodedPlace('Acme Labs', at, null)).toMatchObject({ title: 'Acme Labs', subtitle: 'Best match' });
+  });
+});
+
+describe('matchesAllWords / mergeResults', () => {
+  const place = (title: string, subtitle: string, lat = 11.9, lng = 75.37): Place => ({
+    id: title,
+    title,
+    subtitle,
+    location: { lat, lng },
+  });
+  const loose = place('global complex', 'Puzhathi, Kannur, Kerala');
+  const exact = place('Centrim Global', 'Kannur, Kerala', 11.95, 75.4);
+  const best = place('Centrim Global', 'Best match · Kannur', 11.87, 75.35);
+
+  it('matches every query word, case- and punctuation-insensitively', () => {
+    expect(matchesAllWords(exact, 'centrim global, KANNUR')).toBe(true);
+    expect(matchesAllWords(loose, 'centrim global kannur')).toBe(false);
+    expect(matchesAllWords(loose, '  ')).toBe(false);
+  });
+
+  it('puts the best match first when no OSM result matches all words', () => {
+    expect(mergeResults([loose], best, 'centrim global kannur').map((p) => p.subtitle)).toEqual([
+      best.subtitle,
+      loose.subtitle,
+    ]);
+  });
+
+  it('puts the best match last when an OSM result already matches', () => {
+    expect(mergeResults([exact], best, 'centrim global kannur')).toEqual([exact, best]);
+  });
+
+  it('drops a best match that duplicates an OSM result, and handles none', () => {
+    const dup = place('Same', 'Best match', loose.location.lat + 0.0001, loose.location.lng);
+    expect(mergeResults([loose], dup, 'x y z')).toEqual([loose]);
+    expect(mergeResults([loose], null, 'x')).toEqual([loose]);
   });
 });
