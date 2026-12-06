@@ -12,6 +12,6 @@
 - SSIDs are compared exactly (they are case-sensitive) after stripping Android's quotes; `<unknown ssid>` counts as "not on Wi-Fi".
 
 **Consequences:**
-- Android reveals Wi-Fi names only to apps with location permission and only while Location is on, so the permission is still needed (it is not used for GPS in Wi-Fi mode). Because the check runs inside a location-type foreground service started from the app, "Allow all the time" is likely unnecessary in Wi-Fi mode; Phase 5/6 verify this on the device.
+- Android reveals Wi-Fi names only to apps with location permission and only while Location is on, so the permission is still needed (it is not used for GPS in Wi-Fi mode). It must be *precise* location: with approximate only, Android hides the SSID. "Allow all the time" is **not** needed in either mode: expo-location (SDK 58) only requires background permission when updates run *without* a foreground service, and ours always runs with one, started from the app while it is open (`startLocationUpdatesAsync` throws if started from the background).
 - If the office Wi-Fi still reaches the break spot, leaving is not detected. A signal-strength threshold (NetInfo reports `strength`) can be added later.
 - A slow auto-join only delays the reminder; a phone that never auto-joins never triggers it (the safety stop still ends the break).

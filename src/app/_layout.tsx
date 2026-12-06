@@ -47,6 +47,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ title: 'Clock-Back' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="office" options={{ title: 'Office location' }} />
+        <Stack.Screen name="setup" options={{ title: 'Setup' }} />
       </Stack>
     </ThemeProvider>
   );

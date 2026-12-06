@@ -17,6 +17,9 @@ type SettingsStore = {
   /** Saves a full settings object. Returns false (and saves nothing) when invalid. */
   save: (next: Settings) => boolean;
   setOffice: (office: LatLng, radiusM?: number) => void;
+  /** First-run setup screen was shown and closed (Home shows a banner after that). */
+  setupSeen: boolean;
+  markSetupSeen: () => void;
 };
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -24,6 +27,8 @@ export const useSettingsStore = create<SettingsStore>()(
     (set, get) => ({
       settings: DEFAULT_SETTINGS,
       hydrated: false,
+      setupSeen: false,
+      markSetupSeen: () => set({ setupSeen: true }),
       save: (next) => {
         const normalized = normalizeSettings(next);
         if (!isValidSettings(normalized)) return false;
@@ -39,16 +44,21 @@ export const useSettingsStore = create<SettingsStore>()(
       name: SETTINGS_KEY,
       version: VERSION,
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (s) => ({ settings: s.settings }),
+      partialize: (s) => ({ settings: s.settings, setupSeen: s.setupSeen }),
       // New fields added in later versions fall back to their defaults.
       merge: (persisted, current) => {
-        const saved = (persisted as { settings?: Partial<Settings> } | undefined)?.settings ?? {};
+        const p = persisted as { settings?: Partial<Settings>; setupSeen?: unknown } | undefined;
+        const saved = p?.settings ?? {};
         const merged: Settings = {
           ...DEFAULT_SETTINGS,
           ...saved,
           officeHours: { ...DEFAULT_SETTINGS.officeHours, ...(saved.officeHours ?? {}) },
         };
-        return { ...current, settings: isValidSettings(merged) ? merged : DEFAULT_SETTINGS };
+        return {
+          ...current,
+          settings: isValidSettings(merged) ? merged : DEFAULT_SETTINGS,
+          setupSeen: p?.setupSeen === true,
+        };
       },
       onRehydrateStorage: () => () => {
         useSettingsStore.setState({ hydrated: true });
