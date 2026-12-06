@@ -26,7 +26,8 @@ import { space, type, useTheme } from '@/theme';
 // empty land in near-identical greys, which reads as "map not loaded".
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const WORLD_VIEW: InitialViewState = { center: [78.9, 20.6], zoom: 3 };
-const FIX_TIMEOUT_MS = 20_000;
+const FIX_TIMEOUT_MS = 15_000;
+const LAST_FIX_MAX_AGE_MS = 2 * 60_000;
 const ZOOM_IN_BELOW = 13;
 
 // MapLibre forwards native logs as JS warnings; cancelled tile requests during
@@ -55,6 +56,8 @@ export default function OfficeScreen() {
     saved.office ? { center: [saved.office.lng, saved.office.lat], zoom: zoomForRadius(startRadius) } : null,
   );
   const [locate, setLocate] = useState<LocateState>({ status: 'idle' });
+  // Accuracy of the fix that placed the pin; cleared when the pin is moved by hand.
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const camera = useRef<CameraRef>(null);
   // Latest map zoom (not state: it only steers what a tap does, never renders).
   const zoom = useRef(initialView?.zoom ?? WORLD_VIEW.zoom ?? 3);
@@ -88,8 +91,19 @@ export default function OfficeScreen() {
     }
   };
 
+  const placeFromFix = (pos: Location.LocationObject) => {
+    const p = roundLatLng({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+    setPin(p);
+    setAccuracyM(pos.coords.accuracy == null ? null : Math.round(pos.coords.accuracy));
+    moveTo(p);
+  };
+
+  // Like map apps: show the last known position at once, then refine with a
+  // Wi-Fi / cell / GPS fix. Balanced accuracy works indoors, where a GPS-only
+  // (High) fix often never arrives.
   const useMyLocation = async () => {
     setLocate({ status: 'locating' });
+    let placed = false;
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) {
@@ -102,19 +116,26 @@ export default function OfficeScreen() {
         });
         return;
       }
-      const pos = await withTimeout(
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      const last = await Location.getLastKnownPositionAsync({ maxAge: LAST_FIX_MAX_AGE_MS, requiredAccuracy: 200 });
+      if (last) {
+        placeFromFix(last);
+        placed = true;
+      }
+      const fresh = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
         FIX_TIMEOUT_MS,
       );
-      const p = roundLatLng({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-      setPin(p);
-      moveTo(p);
+      placeFromFix(fresh);
       setLocate({ status: 'idle' });
     } catch {
-      setLocate({
-        status: 'error',
-        message: 'Couldn’t get a GPS fix. Check that location is on, or tap the map instead.',
-      });
+      setLocate(
+        placed
+          ? { status: 'idle' }
+          : {
+              status: 'error',
+              message: 'Couldn’t find your location. Check that location is on, or tap the map instead.',
+            },
+      );
     }
   };
 
@@ -145,6 +166,7 @@ export default function OfficeScreen() {
               const [lng, lat] = e.nativeEvent.lngLat;
               const p = roundLatLng({ lat, lng });
               setPin(p);
+              setAccuracyM(null);
               setLocate({ status: 'idle' });
               // A pin dropped from far out is a rough guess: zoom in so it can be refined.
               if (zoom.current < ZOOM_IN_BELOW) moveTo(p);
@@ -166,6 +188,7 @@ export default function OfficeScreen() {
                 onDragEnd={(e) => {
                   const [lng, lat] = e.nativeEvent.lngLat;
                   setPin(roundLatLng({ lat, lng }));
+                  setAccuracyM(null);
                 }}
               >
                 <View collapsable={false} style={styles.pin}>
@@ -199,7 +222,7 @@ export default function OfficeScreen() {
       >
         <Text style={[type.caption, { color: colors.textMuted }]}>
           {pin
-            ? `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)} · Tap the map to move the pin, or long-press it and drag.`
+            ? `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : ''} · Tap the map to move the pin, or long-press it and drag.`
             : 'Tap the map where your office is, or use your current location.'}
         </Text>
         {locate.status === 'error' ? (
