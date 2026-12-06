@@ -80,7 +80,13 @@ export default function SettingsScreen() {
       >
         <Section title="Office">
           <Pressable
-            onPress={() => router.push('/office')}
+            onPress={() => {
+              // The map edits pin and radius together and saves them itself, so hand
+              // over any unsaved radius and stop overriding the saved one here.
+              const radius = String(draft.radiusM);
+              setEdits(({ radiusM: _r, ...rest }) => rest);
+              router.push({ pathname: '/office', params: { radius } });
+            }}
             accessibilityRole="button"
             accessibilityHint="Opens the map to set your office location"
             style={({ pressed }) => [styles.linkRow, pressed ? { backgroundColor: colors.surfaceMuted } : null]}
