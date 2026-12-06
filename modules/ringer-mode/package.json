@@ -1,0 +1,8 @@
+{
+  "name": "ringer-mode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads the Android ringer mode (normal / vibrate / silent).",
+  "main": "index.ts",
+  "license": "MIT"
+}

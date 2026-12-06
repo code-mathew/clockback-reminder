@@ -2,14 +2,17 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 // Defines the break heartbeat task; must load before Android can run it with the app closed.
 import '@/background/locationTask';
-import { ensureChannels } from '@/services/notifications';
+import { stopRingingReminder } from '@/services/alarm';
+import { ensureChannels, installForegroundHandler } from '@/services/notifications';
 import { useSettingsStore } from '@/store/settings';
 import { useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+installForegroundHandler();
 
 export default function RootLayout() {
   const { colors, dark } = useTheme();
@@ -24,6 +27,15 @@ export default function RootLayout() {
   // Channels must exist before any reminder is scheduled.
   useEffect(() => {
     ensureChannels().catch(() => {});
+  }, []);
+
+  // Opening the app (or tapping the reminder, which opens it) stops the alarm.
+  useEffect(() => {
+    stopRingingReminder().catch(() => {});
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') stopRingingReminder().catch(() => {});
+    });
+    return () => sub.remove();
   }, []);
 
   if (!hydrated) return null;

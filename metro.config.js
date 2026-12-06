@@ -17,6 +17,8 @@ const ignored = [
   fromRoot('.agents'),
   fromRoot('.claude'),
   fromRoot('coverage'),
+  // Native build output of local modules (modules/<name>/android/build, .cxx)
+  /[\/]modules[\/][^\/]+[\/]android[\/](build|\.cxx)[\/].*/,
   // <pkg>/android/build and <pkg>/android/.cxx inside node_modules (native build output only)
   /[\\/]node_modules[\\/](@[^\\/]+[\\/])?[^\\/]+[\\/]android[\\/](build|\.cxx)[\\/].*/,
 ];

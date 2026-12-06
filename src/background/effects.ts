@@ -2,10 +2,25 @@
 // safely run it again after the OS dropped it.
 
 import * as Location from 'expo-location';
-import { cancelScheduledNotificationAsync, dismissNotificationAsync, scheduleNotificationAsync, SchedulableTriggerInputTypes } from 'expo-notifications';
+import {
+  AndroidNotificationPriority,
+  cancelScheduledNotificationAsync,
+  dismissNotificationAsync,
+  scheduleNotificationAsync,
+  SchedulableTriggerInputTypes,
+} from 'expo-notifications';
 
 import type { Effect } from '@/core/types';
-import { REMINDER_CHANNEL, TRACKING_CHANNEL } from '@/services/notifications';
+import { alarmStyleFor } from '@/core/alarm';
+import {
+  ALARM_SOUND,
+  ALARM_VIBRATION,
+  REMINDER_CHANNEL,
+  REMINDER_VIBRATE_CHANNEL,
+  TRACKING_CHANNEL,
+} from '@/services/notifications';
+
+import { getRingerMode } from '../../modules/ringer-mode';
 
 import { LOCATION_TASK, REMINDER_ID, SAFETY_STOP_ID, TICK_MS } from './constants';
 
@@ -64,14 +79,28 @@ async function runOne(e: Effect): Promise<void> {
       return startTracking(e);
     case 'STOP_TRACKING':
       return stopTracking();
-    case 'SCHEDULE_REMINDER':
+    case 'SCHEDULE_REMINDER': {
       await cancelReminder();
+      // Decided now (when you get back), since nothing can run when it fires.
+      const silentStyle = alarmStyleFor(getRingerMode()) === 'vibration-only';
       await scheduleNotificationAsync({
         identifier: REMINDER_ID,
-        content: { title: e.title, body: e.body, data: { kind: 'reminder', portalUrl: e.portalUrl } },
-        trigger: { type: SchedulableTriggerInputTypes.DATE, date: notBeforeNow(e.at), channelId: REMINDER_CHANNEL },
+        content: {
+          title: e.title,
+          body: e.body,
+          data: { kind: 'reminder', portalUrl: e.portalUrl },
+          sound: silentStyle ? false : ALARM_SOUND,
+          vibrate: ALARM_VIBRATION,
+          priority: AndroidNotificationPriority.MAX,
+        },
+        trigger: {
+          type: SchedulableTriggerInputTypes.DATE,
+          date: notBeforeNow(e.at),
+          channelId: silentStyle ? REMINDER_VIBRATE_CHANNEL : REMINDER_CHANNEL,
+        },
       });
       return;
+    }
     case 'CANCEL_REMINDER':
       return cancelReminder();
     case 'SCHEDULE_SAFETY_STOP':
