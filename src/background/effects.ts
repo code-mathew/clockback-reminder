@@ -38,9 +38,13 @@ export async function isTrackingRunning(): Promise<boolean> {
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 async function startTracking(e: Extract<Effect, { type: 'START_TRACKING' }>) {
-  // Restart so the notification text and accuracy always match this break.
-  if (await isTrackingRunning()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  const running = await isTrackingRunning();
   if (e.waitingUntil !== undefined) {
+    // Back at the office. If the break's service is still running, keep it: the
+    // return is usually seen in the background, and Android refuses to start a
+    // location service from the background, so stopping it to change its text
+    // would leave nothing running to start the alert (ADR 0013).
+    if (running) return;
     // Back at the office: no more checks, just keep the app alive so the alert
     // starts on time (ADR 0013). Low accuracy, every 10 s.
     await Location.startLocationUpdatesAsync(LOCATION_TASK, {
@@ -58,6 +62,8 @@ async function startTracking(e: Extract<Effect, { type: 'START_TRACKING' }>) {
     });
     return;
   }
+  // A new break: restart so the notification text and accuracy match it.
+  if (running) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     // Wi-Fi mode only needs the service's heartbeat; Balanced (Wi-Fi/cell) is
     // enough and much cheaper than GPS. GPS mode needs real fixes (ADR 0002).
