@@ -30,3 +30,17 @@ export async function readCurrentWifi({ ask }: { ask: boolean }): Promise<Curren
   const ssid = normalizeSsid(state.details?.ssid);
   return ssid ? { status: 'ok', ssid } : { status: 'unknown' };
 }
+
+/**
+ * Background check during a break (never prompts). `ssid: null` means "not on
+ * any Wi-Fi", which counts as away. `unreadable` means Android hid the name
+ * (no permission or Location off): the tick is skipped rather than guessed.
+ */
+export async function readSsidForBreak(): Promise<{ readable: true; ssid: string | null } | { readable: false }> {
+  const perm = await Location.getForegroundPermissionsAsync();
+  if (!perm.granted || !(await Location.hasServicesEnabledAsync())) return { readable: false };
+  const state = await NetInfo.refresh();
+  if (state.type !== NetInfoStateType.wifi || !state.isConnected) return { readable: true, ssid: null };
+  const ssid = normalizeSsid(state.details?.ssid);
+  return ssid ? { readable: true, ssid } : { readable: false };
+}

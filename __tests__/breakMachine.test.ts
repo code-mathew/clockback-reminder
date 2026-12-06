@@ -29,7 +29,7 @@ describe('START_BREAK', () => {
     const { state, effects } = reduce(INITIAL_STATE, start(), T0);
     expect(state).toMatchObject({ status: 'WAITING_EXIT', startedAt: T0, deadlineAt: T0 + 120 * MIN, streak: 0 });
     expect(effects).toEqual([
-      { type: 'START_TRACKING', breakMessage: "You're on a break ☕" },
+      { type: 'START_TRACKING', breakMessage: "You're on a break ☕", detection: 'gps' },
       { type: 'SCHEDULE_SAFETY_STOP', at: T0 + 120 * MIN },
     ]);
   });

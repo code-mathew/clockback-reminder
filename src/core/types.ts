@@ -94,7 +94,8 @@ export type BreakEvent =
   | { type: 'REMINDER_FIRED' };
 
 export type Effect =
-  | { type: 'START_TRACKING'; breakMessage: string }
+  /** Starts the foreground service; `detection` picks GPS accuracy (Wi-Fi only needs a heartbeat). */
+  | { type: 'START_TRACKING'; breakMessage: string; detection: DetectionMethod }
   | { type: 'STOP_TRACKING' }
   | {
       type: 'SCHEDULE_REMINDER';

@@ -63,7 +63,7 @@ function startBreak(state: BreakState, settings: Settings, now: number): Transit
   const effects: Effect[] = [];
   if (state.status === 'REMINDER_SCHEDULED') effects.push({ type: 'CANCEL_REMINDER' }); // ADR 0007
   effects.push(
-    { type: 'START_TRACKING', breakMessage: snapshot.breakMessage },
+    { type: 'START_TRACKING', breakMessage: snapshot.breakMessage, detection: snapshot.detection },
     { type: 'SCHEDULE_SAFETY_STOP', at: deadlineAt },
   );
 

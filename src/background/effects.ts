@@ -1,0 +1,107 @@
+// Carries out the reducer's effects. Each one is idempotent, so reconcile can
+// safely run it again after the OS dropped it.
+
+import * as Location from 'expo-location';
+import { cancelScheduledNotificationAsync, dismissNotificationAsync, scheduleNotificationAsync, SchedulableTriggerInputTypes } from 'expo-notifications';
+
+import type { Effect } from '@/core/types';
+import { REMINDER_CHANNEL, TRACKING_CHANNEL } from '@/services/notifications';
+
+import { LOCATION_TASK, REMINDER_ID, SAFETY_STOP_ID, TICK_MS } from './constants';
+
+/** Brand teal, same as app.json's notification colour. */
+const NOTIFICATION_COLOR = '#0F766E';
+
+export async function isTrackingRunning(): Promise<boolean> {
+  try {
+    return await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
+  } catch {
+    return false;
+  }
+}
+
+async function startTracking(e: Extract<Effect, { type: 'START_TRACKING' }>) {
+  // Restart so the notification text and accuracy always match this break.
+  if (await isTrackingRunning()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+    // Wi-Fi mode only needs the service's heartbeat; Balanced (Wi-Fi/cell) is
+    // enough and much cheaper than GPS. GPS mode needs real fixes (ADR 0002).
+    accuracy: e.detection === 'gps' ? Location.Accuracy.High : Location.Accuracy.Balanced,
+    timeInterval: TICK_MS,
+    distanceInterval: 0,
+    deferredUpdatesInterval: 0,
+    pausesUpdatesAutomatically: false,
+    foregroundService: {
+      notificationTitle: 'On a break',
+      notificationBody: e.breakMessage,
+      notificationColor: NOTIFICATION_COLOR,
+      killServiceOnDestroy: false,
+    },
+  });
+}
+
+async function stopTracking() {
+  if (await isTrackingRunning()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+}
+
+/** A time slightly in the future: Android rejects or drops triggers in the past. */
+const notBeforeNow = (at: number) => Math.max(at, Date.now() + 1000);
+
+async function cancelReminder() {
+  await cancelScheduledNotificationAsync(REMINDER_ID);
+  await dismissNotificationAsync(REMINDER_ID);
+}
+
+const SAFETY_CONTENT = {
+  title: 'Break tracking stopped',
+  body: 'You weren’t back by the time limit, so tracking ended. Remember to clock back in.',
+  data: { kind: 'safety-stop' },
+};
+
+async function runOne(e: Effect): Promise<void> {
+  switch (e.type) {
+    case 'START_TRACKING':
+      return startTracking(e);
+    case 'STOP_TRACKING':
+      return stopTracking();
+    case 'SCHEDULE_REMINDER':
+      await cancelReminder();
+      await scheduleNotificationAsync({
+        identifier: REMINDER_ID,
+        content: { title: e.title, body: e.body, data: { kind: 'reminder', portalUrl: e.portalUrl } },
+        trigger: { type: SchedulableTriggerInputTypes.DATE, date: notBeforeNow(e.at), channelId: REMINDER_CHANNEL },
+      });
+      return;
+    case 'CANCEL_REMINDER':
+      return cancelReminder();
+    case 'SCHEDULE_SAFETY_STOP':
+      await cancelScheduledNotificationAsync(SAFETY_STOP_ID);
+      await scheduleNotificationAsync({
+        identifier: SAFETY_STOP_ID,
+        content: SAFETY_CONTENT,
+        trigger: { type: SchedulableTriggerInputTypes.DATE, date: notBeforeNow(e.at), channelId: TRACKING_CHANNEL },
+      });
+      return;
+    case 'CANCEL_SAFETY_STOP':
+      return cancelScheduledNotificationAsync(SAFETY_STOP_ID);
+    case 'NOTIFY_SAFETY_STOP':
+      // Replaces the scheduled one (same id) whether or not it already fired.
+      await cancelScheduledNotificationAsync(SAFETY_STOP_ID);
+      await scheduleNotificationAsync({ identifier: SAFETY_STOP_ID, content: SAFETY_CONTENT, trigger: null });
+      return;
+  }
+}
+
+/** Runs every effect in order; one failure doesn't skip the rest. Rethrows the first error. */
+export async function runEffects(effects: Effect[]): Promise<void> {
+  let first: unknown = null;
+  for (const e of effects) {
+    try {
+      await runOne(e);
+    } catch (err) {
+      if (first === null) first = err;
+      console.warn(`[clockback] effect ${e.type} failed`, err);
+    }
+  }
+  if (first !== null) throw first;
+}

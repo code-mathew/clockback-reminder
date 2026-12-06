@@ -3,6 +3,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+// Defines the break heartbeat task; must load before Android can run it with the app closed.
+import '@/background/locationTask';
+import { ensureChannels } from '@/services/notifications';
 import { useSettingsStore } from '@/store/settings';
 import { useTheme } from '@/theme';
 
@@ -17,6 +20,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (hydrated) SplashScreen.hideAsync().catch(() => {});
   }, [hydrated]);
+
+  // Channels must exist before any reminder is scheduled.
+  useEffect(() => {
+    ensureChannels().catch(() => {});
+  }, []);
 
   if (!hydrated) return null;
 
