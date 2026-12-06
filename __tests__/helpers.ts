@@ -20,6 +20,8 @@ export function at(hh: number, mm = 0, day = 7): number {
 
 export function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
+    detection: 'gps',
+    officeWifi: [],
     office: OFFICE,
     radiusM: 150,
     reminderDelayMin: 5,

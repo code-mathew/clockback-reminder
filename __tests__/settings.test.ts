@@ -6,6 +6,7 @@ import {
   validateSettings,
 } from '../src/core/settings';
 import type { Settings } from '../src/core/types';
+import { makeSettings } from './helpers';
 
 const withPatch = (patch: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...patch });
 
@@ -93,5 +94,37 @@ describe('normalizeSettings', () => {
   it('trims text fields only', () => {
     const s = normalizeSettings(withPatch({ breakMessage: '  Tea  ', reminderTitle: ' T ', reminderBody: ' B ', portalUrl: ' https://a.com ' }));
     expect(s).toMatchObject({ breakMessage: 'Tea', reminderTitle: 'T', reminderBody: 'B', portalUrl: 'https://a.com', radiusM: 150 });
+  });
+});
+
+describe('office Wi-Fi settings', () => {
+  const wifi = (officeWifi: string[]) => makeSettings({ detection: 'wifi', officeWifi });
+
+  it('defaults to Wi-Fi detection with no networks yet', () => {
+    expect(DEFAULT_SETTINGS.detection).toBe('wifi');
+    expect(DEFAULT_SETTINGS.officeWifi).toEqual([]);
+    expect(validateSettings(DEFAULT_SETTINGS)).toEqual({});
+  });
+
+  it('accepts up to five distinct networks', () => {
+    expect(validateSettings(wifi(['A', 'B', 'C', 'D', 'E']))).toEqual({});
+  });
+
+  it.each([
+    [['A', 'B', 'C', 'D', 'E', 'F'], 'Add at most 5 networks.'],
+    [['A', '  '], 'A Wi-Fi name is empty.'],
+    [['x'.repeat(33)], 'A Wi-Fi name is too long.'],
+    [['Acme', '"Acme"'], 'That Wi-Fi is already in the list.'],
+  ])('rejects %p', (list, message) => {
+    expect(validateSettings(wifi(list)).officeWifi).toBe(message);
+  });
+
+  it('rejects an unknown detection method', () => {
+    const bad = { ...makeSettings(), detection: 'bluetooth' } as unknown as Settings;
+    expect(validateSettings(bad).officeWifi).toBe('Pick how to detect the office.');
+  });
+
+  it('cleans network names on save', () => {
+    expect(normalizeSettings(wifi(['  "Acme-Staff" ', ' Guest '])).officeWifi).toEqual(['Acme-Staff', 'Guest']);
   });
 });

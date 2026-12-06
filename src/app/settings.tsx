@@ -1,13 +1,16 @@
 import { Stack, router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, DayChips, Divider, Field, Section, SliderField, SwitchRow, TextField, TimeField } from '@/components/ui';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+
+import { Button, DayChips, Divider, Field, Section, Segmented, SliderField, SwitchRow, TextField, TimeField } from '@/components/ui';
 import { LIMITS, validateSettings, type SettingsErrors } from '@/core/settings';
-import type { Settings } from '@/core/types';
+import type { DetectionMethod, Settings } from '@/core/types';
+import { readCurrentWifi } from '@/services/wifi';
 import { useSettingsStore } from '@/store/settings';
-import { space, type, useTheme } from '@/theme';
+import { radius, space, type, useTheme } from '@/theme';
 
 const minutes = (v: number) => `${v} min`;
 const metres = (v: number) => `${v} m`;
@@ -35,6 +38,9 @@ export default function SettingsScreen() {
   // Errors are shown per field after it was left (blur) or after a Save attempt.
   const [touched, setTouched] = useState<Partial<Record<keyof SettingsErrors, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
+  // Result of the last "Add current Wi-Fi" attempt, shown under the list.
+  const [wifiNote, setWifiNote] = useState<{ text: string; tone: 'info' | 'error'; settings?: boolean } | null>(null);
+  const [readingWifi, setReadingWifi] = useState(false);
 
   const errors = validateSettings(draft);
   const shown = (key: keyof SettingsErrors) => (submitted || touched[key] ? errors[key] : undefined);
@@ -45,6 +51,54 @@ export default function SettingsScreen() {
   const setHours = (patch: Partial<Settings['officeHours']>) =>
     setEdits((e) => ({ ...e, officeHours: { ...(e.officeHours ?? saved.officeHours), ...patch } }));
   const touch = (key: keyof SettingsErrors) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
+
+  const addCurrentWifi = async () => {
+    setReadingWifi(true);
+    setWifiNote(null);
+    try {
+      const r = await readCurrentWifi({ ask: true });
+      switch (r.status) {
+        case 'ok':
+          if (draft.officeWifi.includes(r.ssid)) {
+            setWifiNote({ text: `“${r.ssid}” is already in the list.`, tone: 'info' });
+          } else if (draft.officeWifi.length >= LIMITS.officeWifi.maxCount) {
+            setWifiNote({ text: `You can add up to ${LIMITS.officeWifi.maxCount} networks.`, tone: 'error' });
+          } else {
+            set('officeWifi', [...draft.officeWifi, r.ssid]);
+            setWifiNote({ text: `Added “${r.ssid}”. Tap Save to keep it.`, tone: 'info' });
+          }
+          break;
+        case 'not-wifi':
+          setWifiNote({ text: 'You’re not connected to Wi-Fi. Connect to the office Wi-Fi and try again.', tone: 'error' });
+          break;
+        case 'no-permission':
+          setWifiNote({
+            text: 'Android only shows Wi-Fi names to apps with location permission. Allow location to add your office Wi-Fi.',
+            tone: 'error',
+            settings: !r.canAskAgain,
+          });
+          break;
+        case 'location-off':
+          setWifiNote({ text: 'Turn on Location in quick settings. Android needs it to read the Wi-Fi name.', tone: 'error' });
+          break;
+        case 'unknown':
+          setWifiNote({ text: 'Couldn’t read the Wi-Fi name. Try again in a moment.', tone: 'error' });
+          break;
+      }
+    } catch {
+      setWifiNote({ text: 'Couldn’t read the Wi-Fi name. Try again in a moment.', tone: 'error' });
+    } finally {
+      setReadingWifi(false);
+    }
+  };
+
+  const removeWifi = (ssid: string) => {
+    set(
+      'officeWifi',
+      draft.officeWifi.filter((n) => n !== ssid),
+    );
+    setWifiNote(null);
+  };
 
   const onSave = () => {
     setSubmitted(true);
@@ -78,38 +132,113 @@ export default function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
       >
-        <Section title="Office">
-          <Pressable
-            onPress={() => {
-              // The map edits pin and radius together and saves them itself, so hand
-              // over any unsaved radius and stop overriding the saved one here.
-              const radius = String(draft.radiusM);
-              setEdits(({ radiusM: _r, ...rest }) => rest);
-              router.push({ pathname: '/office', params: { radius } });
-            }}
-            accessibilityRole="button"
-            accessibilityHint="Opens the map to set your office location"
-            style={({ pressed }) => [styles.linkRow, pressed ? { backgroundColor: colors.surfaceMuted } : null]}
-          >
-            <View style={styles.linkText}>
-              <Text style={[type.label, { color: colors.text }]}>Office location</Text>
-              <Text style={[type.caption, { color: draft.office ? colors.textSubtle : colors.warning }]}>
-                {draft.office
-                  ? `${draft.office.lat.toFixed(5)}, ${draft.office.lng.toFixed(5)}`
-                  : 'Not set. Needed before you can start a break.'}
-              </Text>
-            </View>
-            <Text style={[type.label, { color: colors.accent }]}>{draft.office ? 'Change' : 'Set'}</Text>
-          </Pressable>
+        <Section
+          title="Office"
+          footer={
+            draft.detection === 'wifi'
+              ? 'Your phone must join this Wi-Fi by itself. You’re “out” after about a minute off it, and “back” as soon as it reconnects.'
+              : 'Best when you take breaks well away from the office (GPS is rough indoors).'
+          }
+        >
+          <Field label="Detect that I’m back by">
+            <Segmented<DetectionMethod>
+              label="Detect that I’m back by"
+              value={draft.detection}
+              onChange={(v) => {
+                set('detection', v);
+                setWifiNote(null);
+              }}
+              options={[
+                { value: 'wifi', label: 'Office Wi-Fi' },
+                { value: 'gps', label: 'GPS zone' },
+              ]}
+            />
+          </Field>
           <Divider />
-          <SliderField
-            label="Zone radius"
-            value={draft.radiusM}
-            {...LIMITS.radiusM}
-            format={metres}
-            helper="How far from the office pin still counts as 'at the office'."
-            onChange={(v) => set('radiusM', v)}
-          />
+          {draft.detection === 'wifi' ? (
+            <Field label="Office Wi-Fi" error={shown('officeWifi')}>
+              {draft.officeWifi.length === 0 ? (
+                <Text style={[type.caption, { color: colors.warning }]}>
+                  None yet. Needed before you can start a break.
+                </Text>
+              ) : (
+                <View style={styles.wifiList}>
+                  {draft.officeWifi.map((ssid) => (
+                    <View key={ssid} style={[styles.wifiRow, { backgroundColor: colors.surfaceMuted }]}>
+                      <MaterialIcons name="wifi" size={20} color={colors.accent} />
+                      <Text style={[type.body, styles.flex, { color: colors.text }]} numberOfLines={1}>
+                        {ssid}
+                      </Text>
+                      <Pressable
+                        onPress={() => removeWifi(ssid)}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${ssid}`}
+                      >
+                        <MaterialIcons name="close" size={20} color={colors.textMuted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+              <Button
+                label={readingWifi ? 'Reading Wi-Fi…' : 'Add current Wi-Fi'}
+                variant="secondary"
+                onPress={addCurrentWifi}
+                disabled={readingWifi || draft.officeWifi.length >= LIMITS.officeWifi.maxCount}
+                accessibilityHint="Adds the Wi-Fi network you are connected to now"
+              />
+              {wifiNote ? (
+                <View style={styles.noteRow}>
+                  <Text
+                    style={[type.caption, styles.flex, { color: wifiNote.tone === 'error' ? colors.danger : colors.textMuted }]}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {wifiNote.text}
+                  </Text>
+                  {wifiNote.settings ? (
+                    <Pressable accessibilityRole="button" onPress={() => Linking.openSettings()} hitSlop={8}>
+                      <Text style={[type.label, { color: colors.accent }]}>Open settings</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </Field>
+          ) : (
+            <>
+          <Pressable
+              onPress={() => {
+                // The map edits pin and radius together and saves them itself, so hand
+                // over any unsaved radius and stop overriding the saved one here.
+                const radius = String(draft.radiusM);
+                setEdits(({ radiusM: _r, ...rest }) => rest);
+                router.push({ pathname: '/office', params: { radius } });
+              }}
+              accessibilityRole="button"
+              accessibilityHint="Opens the map to set your office location"
+              style={({ pressed }) => [styles.linkRow, pressed ? { backgroundColor: colors.surfaceMuted } : null]}
+            >
+              <View style={styles.linkText}>
+                <Text style={[type.label, { color: colors.text }]}>Office location</Text>
+                <Text style={[type.caption, { color: draft.office ? colors.textSubtle : colors.warning }]}>
+                  {draft.office
+                    ? `${draft.office.lat.toFixed(5)}, ${draft.office.lng.toFixed(5)}`
+                    : 'Not set. Needed before you can start a break.'}
+                </Text>
+              </View>
+              <Text style={[type.label, { color: colors.accent }]}>{draft.office ? 'Change' : 'Set'}</Text>
+            </Pressable>
+            <Divider />
+            <SliderField
+              label="Zone radius"
+              value={draft.radiusM}
+              {...LIMITS.radiusM}
+              format={metres}
+              helper="How far from the office pin still counts as 'at the office'."
+              onChange={(v) => set('radiusM', v)}
+            />
+            </>
+          )}
         </Section>
 
         <Section title="Reminder">
@@ -118,7 +247,7 @@ export default function SettingsScreen() {
             value={draft.reminderDelayMin}
             {...LIMITS.reminderDelayMin}
             format={minutes}
-            helper="Time after you're back in the zone."
+            helper="Time after you're back at the office."
             onChange={(v) => set('reminderDelayMin', v)}
           />
           <Divider />
@@ -221,6 +350,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   linkText: { flex: 1, gap: 2 },
+  flex: { flex: 1 },
+  wifiList: { gap: space.sm },
+  wifiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 48,
+    paddingHorizontal: space.md,
+    borderRadius: radius.input,
+    borderCurve: 'continuous',
+  },
+  noteRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   timeRow: { flexDirection: 'row', gap: space.md },
   footer: {
     position: 'absolute',

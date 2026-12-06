@@ -19,8 +19,9 @@ function isBreakState(value: unknown): value is BreakState {
   return (
     typeof v.startedAt === 'number' &&
     !!snap &&
-    typeof snap.radiusM === 'number' &&
-    !!snap.office &&
+    (snap.detection === 'wifi'
+      ? Array.isArray(snap.officeWifi)
+      : snap.detection === 'gps' && typeof snap.radiusM === 'number' && !!snap.office) &&
     (v.status === 'REMINDER_SCHEDULED' ? typeof v.reminderAt === 'number' : typeof v.deadlineAt === 'number')
   );
 }

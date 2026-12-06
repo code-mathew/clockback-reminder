@@ -279,6 +279,42 @@ export function Button({
   );
 }
 
+/** Pick one of a few options (2–3), shown side by side. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.surfaceMuted }]}>
+      {options.map((o) => {
+        const selected = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            onPress={() => onChange(o.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected }}
+            style={[
+              styles.segment,
+              selected ? { backgroundColor: colors.accent } : null,
+            ]}
+          >
+            <Text style={[type.label, { color: selected ? colors.onAccent : colors.text }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   section: { gap: space.sm },
   sectionTitle: { paddingHorizontal: space.xs },
@@ -336,5 +372,14 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontWeight: '600' },
   disabled: { opacity: 0.45 },
+  segmented: { flexDirection: 'row', borderRadius: radius.input, borderCurve: 'continuous', padding: 3, gap: 3 },
+  segment: {
+    flex: 1,
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.input - 3,
+    borderCurve: 'continuous',
+  },
   pressed: { transform: [{ scale: 0.98 }] },
 });

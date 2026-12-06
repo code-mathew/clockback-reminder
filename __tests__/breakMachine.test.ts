@@ -275,3 +275,74 @@ describe('helpers', () => {
     expect(startBlocker(makeSettings({ officeHours: hours }), at(7, 0))).toBe('outside-hours');
   });
 });
+
+describe('office Wi-Fi detection (ADR 0012)', () => {
+  const T = at(10, 0);
+  const wifiSettings = makeSettings({ detection: 'wifi', officeWifi: ['Acme-Staff'], office: null });
+  const wifi = (ssid: string | null): BreakEvent => ({ type: 'WIFI', ssid });
+  const run = (events: BreakEvent[], from = reduce(INITIAL_STATE, start(wifiSettings), T).state) => {
+    let state = from;
+    let effects: Effect[] = [];
+    events.forEach((e, i) => {
+      const r = reduce(state, e, T + (i + 1) * 30_000);
+      state = r.state;
+      effects = r.effects;
+    });
+    return { state, effects };
+  };
+
+  it('starts without an office location and snapshots the networks', () => {
+    const { state } = reduce(INITIAL_STATE, start(wifiSettings), T);
+    expect(state).toMatchObject({
+      status: 'WAITING_EXIT',
+      snapshot: { detection: 'wifi', officeWifi: ['Acme-Staff'], office: null },
+    });
+  });
+
+  it('cannot start without an office Wi-Fi', () => {
+    const s = makeSettings({ detection: 'wifi', officeWifi: [] });
+    expect(startBlocker(s, T)).toBe('no-wifi');
+    expect(reduce(INITIAL_STATE, start(s), T).state).toEqual(INITIAL_STATE);
+  });
+
+  it('a GPS break still needs an office, a Wi-Fi break does not', () => {
+    expect(startBlocker(makeSettings({ detection: 'gps', office: null }), T)).toBe('no-office');
+    expect(startBlocker(wifiSettings, T)).toBeNull();
+  });
+
+  it('needs two off-Wi-Fi checks in a row to count as left', () => {
+    expect(run([wifi(null)]).state).toMatchObject({ status: 'WAITING_EXIT', streak: 1 });
+    expect(run([wifi(null), wifi('Acme-Staff')]).state).toMatchObject({ status: 'WAITING_EXIT', streak: 0 });
+    expect(run([wifi(null), wifi('Tea-Shop')]).state).toMatchObject({ status: 'OUTSIDE', streak: 0 });
+  });
+
+  it('one check back on the office Wi-Fi schedules the reminder', () => {
+    const { state, effects } = run([wifi(null), wifi(null), wifi('Acme-Staff')]);
+    expect(state).toMatchObject({ status: 'REMINDER_SCHEDULED', returnedAt: T + 90_000, reminderAt: T + 90_000 + 5 * 60_000 });
+    expect(effects.map((e) => e.type)).toEqual(['STOP_TRACKING', 'CANCEL_SAFETY_STOP', 'SCHEDULE_REMINDER']);
+  });
+
+  it('other networks and no Wi-Fi keep you outside', () => {
+    expect(run([wifi(null), wifi(null), wifi('Tea-Shop'), wifi(null)]).state).toMatchObject({ status: 'OUTSIDE' });
+  });
+
+  it('ignores GPS fixes during a Wi-Fi break', () => {
+    const r = run([{ type: 'LOCATION', reading: reading(5000) }, { type: 'LOCATION', reading: reading(5000) }]);
+    expect(r.state).toMatchObject({ status: 'WAITING_EXIT', streak: 0 });
+  });
+
+  it('ignores Wi-Fi readings during a GPS break', () => {
+    const gps = reduce(INITIAL_STATE, start(makeSettings()), T).state;
+    expect(run([wifi(null), wifi(null)], gps).state).toMatchObject({ status: 'WAITING_EXIT', streak: 0 });
+  });
+
+  it('a Wi-Fi reading past the deadline ends the break', () => {
+    const s = reduce(INITIAL_STATE, start(wifiSettings), T).state;
+    const r = reduce(s, wifi(null), T + 121 * 60_000);
+    expect(r.state).toMatchObject({ status: 'IDLE', last: { outcome: 'timeout' } });
+  });
+
+  it('Wi-Fi readings do nothing when idle', () => {
+    expect(reduce(INITIAL_STATE, wifi('Acme-Staff'), T)).toEqual({ state: INITIAL_STATE, effects: [] });
+  });
+});

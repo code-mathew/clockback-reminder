@@ -15,7 +15,13 @@ export type OfficeHours = {
   days: Weekday[];
 };
 
+/** How the app tells you are back at the office (ADR 0012). */
+export type DetectionMethod = 'wifi' | 'gps';
+
 export type Settings = {
+  detection: DetectionMethod;
+  /** Office Wi-Fi names (SSIDs), used when detection is 'wifi'. */
+  officeWifi: string[];
   office: LatLng | null;
   radiusM: number;
   reminderDelayMin: number;
@@ -30,8 +36,11 @@ export type Settings = {
 
 /** Settings copied at break start; a running break never sees later edits (ADR 0006). */
 export type BreakSnapshot = {
-  office: LatLng;
+  detection: DetectionMethod;
+  /** Set when detection is 'gps'. */
+  office: LatLng | null;
   radiusM: number;
+  officeWifi: string[];
   reminderDelayMin: number;
   breakMessage: string;
   reminderTitle: string;
@@ -77,6 +86,8 @@ export type LocationReading = {
 export type BreakEvent =
   | { type: 'START_BREAK'; settings: Settings }
   | { type: 'LOCATION'; reading: LocationReading }
+  /** Current Wi-Fi name, or null when not connected to any Wi-Fi. */
+  | { type: 'WIFI'; ssid: string | null }
   | { type: 'TIMEOUT' }
   | { type: 'CANCEL_BREAK' }
   | { type: 'REMINDER_DONE' }

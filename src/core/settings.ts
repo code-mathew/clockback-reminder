@@ -1,5 +1,6 @@
 import { isValidHours } from './officeHours';
 import type { Settings } from './types';
+import { MAX_OFFICE_WIFI, MAX_SSID_LENGTH, normalizeSsid } from './wifi';
 
 export const LIMITS = {
   radiusM: { min: 100, max: 500, step: 10 },
@@ -9,9 +10,12 @@ export const LIMITS = {
   reminderTitle: { max: 60 },
   reminderBody: { max: 200 },
   portalUrl: { max: 2048 },
+  officeWifi: { maxCount: MAX_OFFICE_WIFI, maxLength: MAX_SSID_LENGTH },
 } as const;
 
 export const DEFAULT_SETTINGS: Settings = {
+  detection: 'wifi',
+  officeWifi: [],
   office: null,
   radiusM: 150,
   reminderDelayMin: 5,
@@ -24,7 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export type SettingsErrors = Partial<
-  Record<'radiusM' | 'reminderDelayMin' | 'maxBreakMin' | 'breakMessage' | 'reminderTitle' | 'reminderBody' | 'portalUrl' | 'officeHours' | 'office', string>
+  Record<'radiusM' | 'reminderDelayMin' | 'maxBreakMin' | 'breakMessage' | 'reminderTitle' | 'reminderBody' | 'portalUrl' | 'officeHours' | 'office' | 'officeWifi', string>
 >;
 
 /** http(s) URL with a host, or empty (= no portal). */
@@ -61,6 +65,7 @@ export function validateSettings(s: Settings): SettingsErrors {
       : 'Enter a full link starting with https:// (or leave it empty).',
     officeHours: undefined,
     office: undefined,
+    officeWifi: undefined,
   };
 
   const h = s.officeHours;
@@ -73,6 +78,13 @@ export function validateSettings(s: Settings): SettingsErrors {
   if (s.office && !(Math.abs(s.office.lat) <= 90 && Math.abs(s.office.lng) <= 180)) {
     errors.office = 'Office location is not valid.';
   }
+
+  const names = s.officeWifi.map((n) => normalizeSsid(n));
+  if (s.detection !== 'wifi' && s.detection !== 'gps') errors.officeWifi = 'Pick how to detect the office.';
+  else if (names.length > LIMITS.officeWifi.maxCount) errors.officeWifi = `Add at most ${LIMITS.officeWifi.maxCount} networks.`;
+  else if (names.some((n) => n === null)) errors.officeWifi = 'A Wi-Fi name is empty.';
+  else if (names.some((n) => n!.length > LIMITS.officeWifi.maxLength)) errors.officeWifi = 'A Wi-Fi name is too long.';
+  else if (new Set(names).size !== names.length) errors.officeWifi = 'That Wi-Fi is already in the list.';
 
   // Drop empty keys so `Object.keys(errors).length === 0` means valid.
   return Object.fromEntries(Object.entries(errors).filter(([, v]) => v !== undefined)) as SettingsErrors;
@@ -90,5 +102,6 @@ export function normalizeSettings(s: Settings): Settings {
     reminderTitle: s.reminderTitle.trim(),
     reminderBody: s.reminderBody.trim(),
     portalUrl: s.portalUrl.trim(),
+    officeWifi: s.officeWifi.map((n) => normalizeSsid(n) ?? n.trim()),
   };
 }

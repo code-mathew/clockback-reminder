@@ -3,6 +3,7 @@
 
 import { classify, haversineM, isAccurate, REQUIRED_STREAK } from './geo';
 import { computeDeadline, isWithinHours } from './officeHours';
+import { isOfficeWifi, WIFI_EXIT_STREAK, WIFI_RETURN_STREAK } from './wifi';
 import type {
   BreakEvent,
   BreakOutcome,
@@ -18,11 +19,12 @@ import type {
 
 export const INITIAL_STATE: BreakState = { status: 'IDLE' };
 
-export type StartBlocker = 'no-office' | 'outside-hours';
+export type StartBlocker = 'no-office' | 'no-wifi' | 'outside-hours';
 
 /** Why a break can't start right now, or null when it can. Shared with the UI. */
 export function startBlocker(settings: Settings, now: number): StartBlocker | null {
-  if (!settings.office) return 'no-office';
+  if (settings.detection === 'gps' && !settings.office) return 'no-office';
+  if (settings.detection === 'wifi' && settings.officeWifi.length === 0) return 'no-wifi';
   if (!isWithinHours(now, settings.officeHours)) return 'outside-hours';
   return null;
 }
@@ -38,11 +40,12 @@ const idle = (outcome: BreakOutcome, now: number): IdleState => ({
   last: { outcome, at: now },
 });
 
-function snapshotOf(settings: Settings): BreakSnapshot | null {
-  if (!settings.office) return null;
+function snapshotOf(settings: Settings): BreakSnapshot {
   return {
-    office: settings.office,
+    detection: settings.detection,
+    office: settings.detection === 'gps' ? settings.office : null,
     radiusM: settings.radiusM,
+    officeWifi: settings.detection === 'wifi' ? [...settings.officeWifi] : [],
     reminderDelayMin: settings.reminderDelayMin,
     breakMessage: settings.breakMessage,
     reminderTitle: settings.reminderTitle,
@@ -53,8 +56,8 @@ function snapshotOf(settings: Settings): BreakSnapshot | null {
 
 function startBreak(state: BreakState, settings: Settings, now: number): Transition {
   if (isTracking(state)) return unchanged(state); // already on a break
+  if (startBlocker(settings, now)) return unchanged(state);
   const snapshot = snapshotOf(settings);
-  if (!snapshot || startBlocker(settings, now)) return unchanged(state);
 
   const deadlineAt = computeDeadline(now, settings.maxBreakMin, settings.officeHours);
   const effects: Effect[] = [];
@@ -78,13 +81,13 @@ function timeout(now: number): Transition {
   };
 }
 
-function onLocation(state: TrackingState, event: Extract<BreakEvent, { type: 'LOCATION' }>, now: number): Transition {
-  if (now >= state.deadlineAt) return timeout(now);
+type Zone = 'inside' | 'outside' | 'band';
 
-  const { reading } = event;
-  if (!isAccurate(reading.accuracyM)) return unchanged(state); // ignored, streak kept
-
-  const zone = classify(haversineM(reading, state.snapshot.office), state.snapshot.radiusM);
+/**
+ * Moves a tracking state towards its target zone. `required` consecutive
+ * readings in the target zone are needed; any other reading resets the streak.
+ */
+function advance(state: TrackingState, zone: Zone, required: number, now: number): Transition {
   const target = state.status === 'WAITING_EXIT' ? 'outside' : 'inside';
 
   if (zone !== target) {
@@ -92,7 +95,7 @@ function onLocation(state: TrackingState, event: Extract<BreakEvent, { type: 'LO
   }
 
   const streak = state.streak + 1;
-  if (streak < REQUIRED_STREAK) return { state: { ...state, streak }, effects: [] };
+  if (streak < required) return { state: { ...state, streak }, effects: [] };
 
   if (state.status === 'WAITING_EXIT') {
     return { state: { ...state, status: 'OUTSIDE', streak: 0 }, effects: [] };
@@ -124,6 +127,22 @@ function onLocation(state: TrackingState, event: Extract<BreakEvent, { type: 'LO
   };
 }
 
+function onLocation(state: TrackingState, event: Extract<BreakEvent, { type: 'LOCATION' }>, now: number): Transition {
+  if (now >= state.deadlineAt) return timeout(now);
+  const { office, radiusM, detection } = state.snapshot;
+  if (detection !== 'gps' || !office) return unchanged(state); // Wi-Fi break: GPS fixes are not used
+  if (!isAccurate(event.reading.accuracyM)) return unchanged(state); // ignored, streak kept
+  return advance(state, classify(haversineM(event.reading, office), radiusM), REQUIRED_STREAK, now);
+}
+
+function onWifi(state: TrackingState, event: Extract<BreakEvent, { type: 'WIFI' }>, now: number): Transition {
+  if (now >= state.deadlineAt) return timeout(now);
+  if (state.snapshot.detection !== 'wifi') return unchanged(state);
+  const zone: Zone = isOfficeWifi(event.ssid, state.snapshot.officeWifi) ? 'inside' : 'outside';
+  const required = state.status === 'WAITING_EXIT' ? WIFI_EXIT_STREAK : WIFI_RETURN_STREAK;
+  return advance(state, zone, required, now);
+}
+
 export function reduce(state: BreakState, event: BreakEvent, now: number): Transition {
   switch (event.type) {
     case 'START_BREAK':
@@ -131,6 +150,9 @@ export function reduce(state: BreakState, event: BreakEvent, now: number): Trans
 
     case 'LOCATION':
       return isTracking(state) ? onLocation(state, event, now) : unchanged(state);
+
+    case 'WIFI':
+      return isTracking(state) ? onWifi(state, event, now) : unchanged(state);
 
     case 'TIMEOUT':
       return isTracking(state) ? timeout(now) : unchanged(state);

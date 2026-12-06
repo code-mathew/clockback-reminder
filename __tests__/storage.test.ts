@@ -66,8 +66,32 @@ describe('break state storage', () => {
       deadlineAt: 2,
       streak: 1,
       snapshot: {
+        detection: 'gps' as const,
         office: { lat: 1, lng: 2 },
         radiusM: 150,
+        officeWifi: [],
+        reminderDelayMin: 5,
+        breakMessage: 'm',
+        reminderTitle: 't',
+        reminderBody: 'b',
+        portalUrl: '',
+      },
+    };
+    await saveBreakState(state);
+    expect(await loadBreakState()).toEqual(state);
+  });
+
+  it('round-trips a Wi-Fi break', async () => {
+    const state = {
+      status: 'WAITING_EXIT' as const,
+      startedAt: 1,
+      deadlineAt: 2,
+      streak: 0,
+      snapshot: {
+        detection: 'wifi' as const,
+        office: null,
+        radiusM: 150,
+        officeWifi: ['Office-5G'],
         reminderDelayMin: 5,
         breakMessage: 'm',
         reminderTitle: 't',
@@ -85,6 +109,14 @@ describe('break state storage', () => {
     ['tracking without a snapshot', JSON.stringify({ status: 'OUTSIDE', startedAt: 1, deadlineAt: 2 })],
     ['reminder without reminderAt', JSON.stringify({ status: 'REMINDER_SCHEDULED', startedAt: 1, snapshot: { radiusM: 1, office: {} } })],
     ['null', 'null'],
+    [
+      'a pre-Wi-Fi snapshot without a detection method',
+      JSON.stringify({ status: 'OUTSIDE', startedAt: 1, deadlineAt: 2, snapshot: { radiusM: 1, office: { lat: 1, lng: 2 } } }),
+    ],
+    [
+      'a Wi-Fi snapshot without a network list',
+      JSON.stringify({ status: 'OUTSIDE', startedAt: 1, deadlineAt: 2, snapshot: { detection: 'wifi' } }),
+    ],
   ])('treats %s as IDLE', async (_name, raw) => {
     await AsyncStorage.setItem(BREAK_STATE_KEY, raw);
     expect(await loadBreakState()).toEqual({ status: 'IDLE' });

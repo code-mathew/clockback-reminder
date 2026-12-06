@@ -13,8 +13,13 @@ export default function HomeScreen() {
   const s = useSettingsStore((st) => st.settings);
 
   const rows: [string, string][] = [
-    ['Office', s.office ? `${s.office.lat.toFixed(5)}, ${s.office.lng.toFixed(5)}` : 'Not set'],
-    ['Radius', `${s.radiusM} m`],
+    ...(s.detection === 'wifi'
+      ? ([['Detect by', 'Office Wi-Fi'], ['Office Wi-Fi', s.officeWifi.length ? s.officeWifi.join(', ') : 'Not set']] as [string, string][])
+      : ([
+          ['Detect by', 'GPS zone'],
+          ['Office', s.office ? `${s.office.lat.toFixed(5)}, ${s.office.lng.toFixed(5)}` : 'Not set'],
+          ['Radius', `${s.radiusM} m`],
+        ] as [string, string][])),
     ['Reminder after', `${s.reminderDelayMin} min`],
     ['Stop tracking after', `${s.maxBreakMin} min`],
     ['Portal', s.portalUrl || 'None'],
