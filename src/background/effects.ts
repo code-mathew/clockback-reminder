@@ -67,6 +67,31 @@ async function cancelReminder() {
   await dismissNotificationAsync(REMINDER_ID);
 }
 
+/**
+ * Schedules the alarm-style reminder (ADR 0013). Sound or vibration-only is
+ * decided now from the ringer mode, since no code runs when it fires.
+ */
+export async function scheduleAlarm(id: string, at: number, title: string, body: string, portalUrl: string) {
+  const vibrationOnly = alarmStyleFor(getRingerMode()) === 'vibration-only';
+  await scheduleNotificationAsync({
+    identifier: id,
+    content: {
+      title,
+      body,
+      data: { kind: 'reminder', portalUrl },
+      sound: vibrationOnly ? false : ALARM_SOUND,
+      vibrate: ALARM_VIBRATION,
+      priority: AndroidNotificationPriority.MAX,
+    },
+    trigger: {
+      type: SchedulableTriggerInputTypes.DATE,
+      date: notBeforeNow(at),
+      channelId: vibrationOnly ? REMINDER_VIBRATE_CHANNEL : REMINDER_CHANNEL,
+    },
+  });
+  return vibrationOnly ? 'vibration-only' : 'sound-and-vibration';
+}
+
 const SAFETY_CONTENT = {
   title: 'Break tracking stopped',
   body: 'You weren’t back by the time limit, so tracking ended. Remember to clock back in.',
@@ -79,28 +104,10 @@ async function runOne(e: Effect): Promise<void> {
       return startTracking(e);
     case 'STOP_TRACKING':
       return stopTracking();
-    case 'SCHEDULE_REMINDER': {
+    case 'SCHEDULE_REMINDER':
       await cancelReminder();
-      // Decided now (when you get back), since nothing can run when it fires.
-      const silentStyle = alarmStyleFor(getRingerMode()) === 'vibration-only';
-      await scheduleNotificationAsync({
-        identifier: REMINDER_ID,
-        content: {
-          title: e.title,
-          body: e.body,
-          data: { kind: 'reminder', portalUrl: e.portalUrl },
-          sound: silentStyle ? false : ALARM_SOUND,
-          vibrate: ALARM_VIBRATION,
-          priority: AndroidNotificationPriority.MAX,
-        },
-        trigger: {
-          type: SchedulableTriggerInputTypes.DATE,
-          date: notBeforeNow(e.at),
-          channelId: silentStyle ? REMINDER_VIBRATE_CHANNEL : REMINDER_CHANNEL,
-        },
-      });
+      await scheduleAlarm(REMINDER_ID, e.at, e.title, e.body, e.portalUrl);
       return;
-    }
     case 'CANCEL_REMINDER':
       return cancelReminder();
     case 'SCHEDULE_SAFETY_STOP':

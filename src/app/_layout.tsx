@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { addNotificationReceivedListener } from 'expo-notifications';
 import { AppState } from 'react-native';
 
 // Defines the break heartbeat task; must load before Android can run it with the app closed.
@@ -10,6 +11,9 @@ import { stopRingingReminder } from '@/services/alarm';
 import { ensureChannels, installForegroundHandler } from '@/services/notifications';
 import { useSettingsStore } from '@/store/settings';
 import { useTheme } from '@/theme';
+
+/** How long the alarm rings when it fires while the app is already open. */
+const IN_APP_RING_MS = 4000;
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 installForegroundHandler();
@@ -35,7 +39,15 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') stopRingingReminder().catch(() => {});
     });
-    return () => sub.remove();
+    // Already open when it fires: ring briefly so it's noticed, then stop (Home shows it).
+    const received = addNotificationReceivedListener((n) => {
+      if (n.request.content.data?.kind !== 'reminder') return;
+      setTimeout(() => stopRingingReminder().catch(() => {}), IN_APP_RING_MS);
+    });
+    return () => {
+      sub.remove();
+      received.remove();
+    };
   }, []);
 
   if (!hydrated) return null;

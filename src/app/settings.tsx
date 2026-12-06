@@ -8,6 +8,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Button, DayChips, Divider, Field, Section, Segmented, SliderField, SwitchRow, TextField, TimeField } from '@/components/ui';
 import { LIMITS, validateSettings, type SettingsErrors } from '@/core/settings';
 import type { DetectionMethod, Settings } from '@/core/types';
+import { testAlarm } from '@/services/alarm';
 import { readCurrentWifi } from '@/services/wifi';
 import { useSettingsStore } from '@/store/settings';
 import { radius, space, type, useTheme } from '@/theme';
@@ -41,6 +42,20 @@ export default function SettingsScreen() {
   // Result of the last "Add current Wi-Fi" attempt, shown under the list.
   const [wifiNote, setWifiNote] = useState<{ text: string; tone: 'info' | 'error'; settings?: boolean } | null>(null);
   const [readingWifi, setReadingWifi] = useState(false);
+  const [testNote, setTestNote] = useState<string | null>(null);
+
+  const runTest = async () => {
+    try {
+      const { mode, style } = await testAlarm(draft.reminderTitle, draft.reminderBody, draft.portalUrl);
+      setTestNote(
+        style === 'vibration-only'
+          ? `Rings in 5 s: vibration only (phone is on ${mode}). Open the app or tap it to stop.`
+          : 'Rings in 5 s with sound and vibration. Open the app or tap it to stop.',
+      );
+    } catch {
+      setTestNote('Couldn’t schedule the test. Are notifications allowed?');
+    }
+  };
 
   const errors = validateSettings(draft);
   const shown = (key: keyof SettingsErrors) => (submitted || touched[key] ? errors[key] : undefined);
@@ -254,6 +269,16 @@ export default function SettingsScreen() {
           {textField('reminderTitle', 'Reminder title', { max: LIMITS.reminderTitle.max })}
           <Divider />
           {textField('reminderBody', 'Reminder text', { max: LIMITS.reminderBody.max, multiline: true })}
+          <Divider />
+          <Field
+            label="Test the reminder"
+            helper={
+              testNote ??
+              'Rings like the real one: sound + vibration, or vibration only when the phone is on vibrate or silent. Lock the phone to try it.'
+            }
+          >
+            <Button label="Ring in 5 seconds" variant="secondary" onPress={runTest} />
+          </Field>
           <Divider />
           {textField('portalUrl', 'Portal link', {
             max: LIMITS.portalUrl.max,
