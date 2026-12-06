@@ -66,26 +66,53 @@ export default function OfficeScreen() {
   const center = useRef<LatLng | null>(saved.office);
   const search = useRef<PlaceSearchRef>(null);
 
-  // No office yet: open near the last known position if we already may read it
-  // (never prompt here), else show the whole region.
+  // No office yet: open at the user's current location with the pin already
+  // there (they can search or tap to change it). The last known position shows
+  // at once; a fresh Wi-Fi / cell / GPS fix then refines it.
   useEffect(() => {
     if (initialView) return;
     let cancelled = false;
     (async () => {
       let view = WORLD_VIEW;
+      let shown = false;
       try {
-        const perm = await Location.getForegroundPermissionsAsync();
-        const last = perm.granted ? await Location.getLastKnownPositionAsync() : null;
-        if (last) view = { center: [last.coords.longitude, last.coords.latitude], zoom: 15 };
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (!perm.granted) throw new Error('denied');
+        const last = await Location.getLastKnownPositionAsync();
+        if (cancelled) return;
+        if (last) {
+          const p = roundLatLng({ lat: last.coords.latitude, lng: last.coords.longitude });
+          setPin(p);
+          setInitialView({ center: [p.lng, p.lat], zoom: zoomForRadius(startRadius) });
+          shown = true;
+        }
+        const fresh = await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          FIX_TIMEOUT_MS,
+        );
+        if (cancelled) return;
+        const p = roundLatLng({ lat: fresh.coords.latitude, lng: fresh.coords.longitude });
+        setPin(p);
+        setAccuracyM(fresh.coords.accuracy == null ? null : Math.round(fresh.coords.accuracy));
+        if (shown) {
+          try {
+            camera.current?.flyTo({ center: [p.lng, p.lat], zoom: zoomForRadius(startRadius), duration: 800 });
+          } catch {
+            // Map not ready yet; the pin still moved.
+          }
+        }
+        else view = { center: [p.lng, p.lat], zoom: zoomForRadius(startRadius) };
       } catch {
-        // Location services off or unavailable: the region view is fine.
+        // Permission denied, location off or no fix: start from the region view.
       }
-      if (!cancelled) setInitialView(view);
+      if (!cancelled && !shown) setInitialView(view);
     })();
     return () => {
       cancelled = true;
     };
-  }, [initialView]);
+    // Runs once on open; later changes are made by the user on the map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const moveTo = (p: LatLng) => {
     try {
