@@ -4,6 +4,7 @@ import {
   AndroidImportance,
   AndroidNotificationVisibility,
   deleteNotificationChannelAsync,
+  setNotificationCategoryAsync,
   setNotificationChannelAsync,
   setNotificationHandler,
 } from 'expo-notifications';
@@ -19,6 +20,12 @@ export const REMINDER_VIBRATE_CHANNEL = 'clockback-alarm-vibrate-v1';
 export const TRACKING_CHANNEL = 'break-tracking';
 /** Created in the first builds; replaced by REMINDER_CHANNEL. */
 const RETIRED_CHANNELS = ['clockback-reminder'];
+
+/** Reminder buttons (ADR 0013). Two categories: Open portal is hidden without a link. */
+export const ACTION_DONE = 'DONE';
+export const ACTION_OPEN_PORTAL = 'OPEN_PORTAL';
+export const CATEGORY_WITH_PORTAL = 'clockback-reminder';
+export const CATEGORY_NO_PORTAL = 'clockback-reminder-no-portal';
 
 /** Bundled by the expo-notifications plugin (app.json → sounds). */
 export const ALARM_SOUND = 'clockback_alarm.ogg';
@@ -69,6 +76,18 @@ export async function ensureChannels(): Promise<void> {
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
   });
   for (const id of RETIRED_CHANNELS) await deleteNotificationChannelAsync(id).catch(() => {});
+}
+
+/**
+ * The reminder's buttons. "I've clocked in" runs in the background (the
+ * service keeps the app alive while it rings); "Open portal" opens the app,
+ * which then opens the link.
+ */
+export async function ensureCategories(): Promise<void> {
+  const done = { identifier: ACTION_DONE, buttonTitle: 'I’ve clocked in', options: { opensAppToForeground: false } };
+  const portal = { identifier: ACTION_OPEN_PORTAL, buttonTitle: 'Open portal', options: { opensAppToForeground: true } };
+  await setNotificationCategoryAsync(CATEGORY_WITH_PORTAL, [portal, done]);
+  await setNotificationCategoryAsync(CATEGORY_NO_PORTAL, [done]);
 }
 
 /** Show (and ring) notifications even while the app is open. */

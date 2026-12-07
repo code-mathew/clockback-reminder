@@ -8,7 +8,8 @@ import { AppState } from 'react-native';
 // Defines the break heartbeat task; must load before Android can run it with the app closed.
 import '@/background/locationTask';
 import { ringAlert, stopRingingReminder } from '@/services/alarm';
-import { ensureChannels, installForegroundHandler } from '@/services/notifications';
+import { listenForReminderTaps } from '@/services/notificationResponses';
+import { ensureCategories, ensureChannels, installForegroundHandler } from '@/services/notifications';
 import { useSettingsStore } from '@/store/settings';
 import { useTheme } from '@/theme';
 
@@ -17,6 +18,8 @@ const IN_APP_RING_MS = 4000;
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 installForegroundHandler();
+// Module scope, not an effect: a button tap can arrive while no screen is mounted.
+listenForReminderTaps();
 
 export default function RootLayout() {
   const { colors, dark } = useTheme();
@@ -31,6 +34,7 @@ export default function RootLayout() {
   // Channels must exist before any reminder is scheduled.
   useEffect(() => {
     ensureChannels().catch(() => {});
+    ensureCategories().catch(() => {});
   }, []);
 
   // Opening the app (or tapping the reminder, which opens it) stops the alarm.

@@ -15,6 +15,8 @@ import { alarmStyleFor } from '@/core/alarm';
 import {
   ALARM_SOUND,
   ALARM_VIBRATION,
+  CATEGORY_NO_PORTAL,
+  CATEGORY_WITH_PORTAL,
   REMINDER_CHANNEL,
   REMINDER_VIBRATE_CHANNEL,
   TRACKING_CHANNEL,
@@ -105,6 +107,7 @@ export async function scheduleAlarm(id: string, at: number, title: string, body:
       title,
       body,
       data: { kind: 'reminder', portalUrl },
+      categoryIdentifier: portalUrl ? CATEGORY_WITH_PORTAL : CATEGORY_NO_PORTAL,
       sound: vibrationOnly ? false : ALARM_SOUND,
       vibrate: ALARM_VIBRATION,
       priority: AndroidNotificationPriority.MAX,
