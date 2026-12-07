@@ -1,6 +1,6 @@
-import { Stack, router } from 'expo-router';
-import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Stack, router, usePreventRemove } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -8,6 +8,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Button, DayChips, Divider, Field, Section, Segmented, SliderField, SwitchRow, TextField, TimeField } from '@/components/ui';
 import { LIMITS, validateSettings, type SettingsErrors } from '@/core/settings';
 import type { DetectionMethod, Settings } from '@/core/types';
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { testAlarm } from '@/services/alarm';
 import { readCurrentWifi } from '@/services/wifi';
 import { useSettingsStore } from '@/store/settings';
@@ -115,10 +116,26 @@ export default function SettingsScreen() {
     setWifiNote(null);
   };
 
+  // Set once saved or discarded, so leaving isn't blocked by the guard below.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (leaving) router.back();
+  }, [leaving]);
+
   const onSave = () => {
     setSubmitted(true);
-    if (save(draft)) router.back();
+    if (save(draft)) setLeaving(true);
   };
+
+  // Leaving with unsaved changes asks first instead of silently dropping them.
+  usePreventRemove(dirty && !leaving, ({ repeat }) => {
+    Alert.alert('Discard changes?', 'Your changes in Settings haven’t been saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => repeat() },
+    ]);
+  });
+
+  const keyboard = useKeyboardHeight();
 
   const textField = (key: TextKey, label: string, opts: { helper?: string; max: number; multiline?: boolean; url?: boolean }) => (
     <Field label={label} helper={opts.helper} error={shown(key)}>
@@ -143,7 +160,7 @@ export default function SettingsScreen() {
       <Stack.Screen options={{ title: 'Settings' }} />
       <ScrollView
         style={{ backgroundColor: colors.background }}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 + keyboard }]}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
       >
@@ -349,7 +366,13 @@ export default function SettingsScreen() {
       <View
         style={[
           styles.footer,
-          { paddingBottom: insets.bottom + space.md, backgroundColor: colors.background, borderTopColor: colors.border },
+          {
+            // Above the keyboard when it's open (edge-to-edge doesn't resize the window).
+            bottom: keyboard,
+            paddingBottom: keyboard > 0 ? space.md : insets.bottom + space.md,
+            backgroundColor: colors.background,
+            borderTopColor: colors.border,
+          },
         ]}
       >
         {submitted && hasErrors ? (

@@ -113,7 +113,7 @@ export function SliderField({
         step={step}
         onValueChange={onChange}
         minimumTrackTintColor={colors.accent}
-        maximumTrackTintColor={colors.border}
+        maximumTrackTintColor={colors.textSubtle}
         thumbTintColor={colors.accent}
         accessibilityLabel={label}
         accessibilityValue={{ min, max, now: value, text: format(value) }}
@@ -267,14 +267,24 @@ export function Button({
       accessibilityHint={accessibilityHint}
       style={({ pressed }) => [
         styles.button,
-        primary
-          ? { backgroundColor: pressed ? colors.accentPressed : colors.accent }
-          : { backgroundColor: pressed ? colors.border : colors.surfaceMuted },
-        disabled ? styles.disabled : null,
+        disabled
+          ? // Neutral and readable, rather than a faded accent with low-contrast text.
+            { backgroundColor: colors.surfaceMuted }
+          : primary
+            ? { backgroundColor: pressed ? colors.accentPressed : colors.accent }
+            : { backgroundColor: pressed ? colors.border : colors.surfaceMuted },
         pressed && !disabled ? styles.pressed : null,
       ]}
     >
-      <Text style={[type.label, styles.buttonText, { color: primary ? colors.onAccent : colors.text }]}>{label}</Text>
+      <Text
+        style={[
+          type.label,
+          styles.buttonText,
+          { color: disabled ? colors.textSubtle : primary ? colors.onAccent : colors.text },
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -371,7 +381,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.xl,
   },
   buttonText: { fontWeight: '600' },
-  disabled: { opacity: 0.45 },
   segmented: { flexDirection: 'row', borderRadius: radius.input, borderCurve: 'continuous', padding: 3, gap: 3 },
   segment: {
     flex: 1,

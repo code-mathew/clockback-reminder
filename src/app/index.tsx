@@ -1,7 +1,9 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import * as Haptics from 'expo-haptics';
 import { Link, Redirect, Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '@/components/ui';
 import { startBlocker } from '@/core/breakMachine';
@@ -61,6 +63,7 @@ export default function HomeScreen() {
       }
       try {
         await dispatch({ type: 'START_BREAK', settings });
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       } catch (e) {
         // The break was saved but tracking didn't start: undo it so nothing is half-running.
         await dispatch({ type: 'CANCEL_BREAK' }).catch(() => {});
@@ -122,7 +125,8 @@ export default function HomeScreen() {
           {!view ? (
             <ActivityIndicator color={colors.accent} />
           ) : (
-            <>
+            // Re-mounts per status, so a state change fades in (180 ms; off with reduced motion).
+            <Animated.View key={state?.status} entering={FadeIn.duration(180)} style={styles.cardBody}>
               <Text style={[type.caption, styles.label, { color: view.tone === 'active' ? colors.accent : colors.textSubtle }]}>
                 {view.label}
               </Text>
@@ -133,7 +137,7 @@ export default function HomeScreen() {
                   {lastCheckText(lastCheck, state.startedAt, now) ?? 'First check within 30 s…'}
                 </Text>
               ) : null}
-            </>
+            </Animated.View>
           )}
         </View>
 
@@ -204,6 +208,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
   },
+  cardBody: { gap: space.sm },
   label: { fontVariant: ['tabular-nums'], letterSpacing: 0.3 },
   actions: { gap: space.md },
   center: { textAlign: 'center' },

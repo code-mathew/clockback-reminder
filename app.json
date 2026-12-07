@@ -65,7 +65,8 @@
           "color": "#0F766E",
           "sounds": [
             "./assets/sounds/clockback_alarm.ogg"
-          ]
+          ],
+          "icon": "./assets/images/notification-icon.png"
         }
       ],
       "@maplibre/maplibre-react-native",
