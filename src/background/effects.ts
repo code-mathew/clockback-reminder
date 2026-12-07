@@ -116,6 +116,9 @@ export async function scheduleAlarm(id: string, at: number, title: string, body:
       type: SchedulableTriggerInputTypes.DATE,
       date: notBeforeNow(at),
       channelId: vibrationOnly ? REMINDER_VIBRATE_CHANNEL : REMINDER_CHANNEL,
+      // AlarmManager.setAlarmClock: exact, never deferred by Doze or OEM battery
+      // savers, and wakes the phone so the alert can start (ADR 0008).
+      delivery: 'alarmClock',
     },
   });
   return vibrationOnly ? 'vibration-only' : 'sound-and-vibration';
